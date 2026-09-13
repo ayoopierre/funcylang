@@ -1,2 +1,5 @@
 frontend/target
 *.fl
+/build/
+/build-release/
+/compile_commands.json

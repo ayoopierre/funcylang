@@ -1,0 +1,13 @@
+{
+  "functions": [
+    {
+      "name": "add_constants",
+      "nodes": [
+        { "id": 0, "op": "constant", "element_type": "f32", "value": 2.0 },
+        { "id": 1, "op": "constant", "element_type": "f32", "value": 40.0 },
+        { "id": 2, "op": "add", "element_type": "f32", "inputs": [0, 1] }
+      ],
+      "results": [2]
+    }
+  ]
+}

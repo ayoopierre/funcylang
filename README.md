@@ -1,4 +1,6 @@
 # funcylang
+
+The MLIR code-generation backend lives in [`backend/`](backend/README.md).
 ## Tensor intrinsics
 1. Scalar addition
 2. Scalar multiplication
@@ -9,7 +11,9 @@
 7. Tensor and tensor element-wise product
 8. Transposition
 9. Map - this takes a DAGable function and a tensor and applies DAGable fucntion to each element of a tensor. Backend will compile code of DAGable function, and will be executed per element
-10. EnumerableAdd -> 
+10. EnumerableAdd -> Similar to Map but diffrent DAGable function signature
+11. Tensor concatenation
+12. Tensor indexing
 
 # Desgin notes
 ## Execution
