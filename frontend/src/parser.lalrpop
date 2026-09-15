@@ -1,0 +1,136 @@
+use std::str::FromStr;
+
+use crate::ast;
+
+grammar(prog: &mut ast::Program);
+
+match {
+    r"\s*" => { },
+    r"--[^\n\r]*[\n\r]*" => { },
+    r"[A-Za-z][A-Za-z0-9_']*" => IDENT,
+    r"#[A-Za-z_]+" => BUILTIN,
+    r"[0-9]+" => INT,
+    r"[0-9]*\.[0-9]+" => FLOAT,
+    r"'([^'\\]|\\[ntr])'" => CHAR,
+    r#""[^"]*""# => STRING,
+    _
+} else {
+    r"[~!@$%^&*:<>\=\-\+\|\/\.\?]+" => OPERATOR,
+}
+
+Ident: String = IDENT => <>.into();
+Int: i32 = INT => i32::from_str(<>).unwrap();
+Float: f64 = FLOAT => f64::from_str(<>).unwrap();
+Operator: String = {
+    OPERATOR => <>.into(),
+    ":" => <>.into(),
+}
+
+Seps<T, S>: Vec<T> = {
+    <mut v: (<T> S)*> <e: T> => {
+        v.push(e);
+        v
+    }
+}
+
+SepsOne<T, S>: Vec<T> = {
+    <mut v: (<T> S)+> <e: T> => {
+        v.push(e);
+        v
+    }
+}
+
+pub Program: () = {
+    Decl,
+    Program Decl,
+}
+
+Decl: () = {
+    FuncDecl => prog.funcdecls.push(<>),
+    DataDecl => prog.datadecls.push(<>),
+    NwtpDecl => prog.nwtpdecls.push(<>),
+    TypeDecl => prog.typedecls.push(<>),
+}
+
+FuncDecl: ast::FuncDecl = {
+    <name: Ident> <args: Ident*> "=" <body: Expr> ";" => ast::FuncDecl(name, args, body),
+}
+
+Expr: ast::Expr = {
+    ExprApp,
+    "let" <binds: Seps<LetBind, ",">> "in" <body: Expr> => ast::Expr::Let(binds, body.into()),
+    "if" <cond: Expr> "then" <then: Expr> "else" <els: Expr> => ast::Expr::If(cond.into(), then.into(), els.into()),
+    "\\" <args: Ident+> "->" <body: Expr> => ast::Expr::Lam(args, body.into()),
+}
+
+LetBind: (String, ast::Expr) = {
+    <name: Ident> "=" <bind: Expr> => (name, bind),
+}
+
+ExprApp: ast::Expr = {
+    ExprAtom,
+    <fun: ExprApp> <arg: ExprAtom> => ast::Expr::App(fun.into(), arg.into()),
+}
+
+ExprAtom: ast::Expr = {
+    Ident => ast::Expr::Var(<>),
+    Int => ast::Expr::Int(<>),
+    Float => ast::Expr::Float(<>),
+    //Char => ast::Expr::Char(<>),
+    "true" => ast::Expr::True,
+    "false" => ast::Expr::False,
+    "error" => ast::Expr::Error,
+    "#world" => ast::Expr::World,
+    "(" ")" => ast::Expr::Unit,
+    "(" <Expr> ")",
+}
+
+DataDecl: ast::DataDecl = {
+    "data" <name: Ident> <params: Ident*> "=" <ctrs: Seps<Ctr, "|">> ";" => ast::DataDecl(name, params, ctrs),
+}
+
+Ctr: ast::Ctr = {
+    <name: Ident> <params: TypeAtom*> => ast::Ctr(name, params),
+}
+
+NwtpDecl: ast::NwtpDecl = {
+    "newtype" <name: Ident> <params: Ident*> "=" <ctr: Ident> <typ: TypeAtom> ";" => ast::NwtpDecl(name, params, ctr, typ),
+}
+
+TypeDecl: ast::TypeDecl = {
+    <name: Ident> "::" <typ: Type> ";" => ast::TypeDecl(name, typ),
+    "(" <name: Operator> ")" "::" <typ: Type> ";" => ast::TypeDecl(name, typ),
+}
+
+Type: ast::Type = {
+    <TypeApp>,
+    <left: TypeApp> "->" <right: Type> => ast::Type(ast::BaseType::Fun, vec![left, right]),
+}
+
+TypeApp: ast::Type = {
+    <TypeAtom>,
+    <mut typ: TypeApp> <param: TypeAtom> => {
+        typ.1.push(param);
+        typ
+    }
+}
+
+TypeAtom: ast::Type = {
+    <Ident> => ast::Type(ast::BaseType::Var(<>), vec![]),
+    "(" "->" ")" => ast::Type(ast::BaseType::Fun, vec![]),
+    "(" <","+> ")" => ast::Type(ast::BaseType::Tuple(<>.len() + 1), vec![]),
+    "[" "]" => ast::Type(ast::BaseType::List, vec![]),
+    "int" => ast::Type(ast::BaseType::Int, vec![]),
+    "float" => ast::Type(ast::BaseType::Float, vec![]),
+    "char" => ast::Type(ast::BaseType::Char, vec![]),
+    "bool" => ast::Type(ast::BaseType::Bool, vec![]),
+    "(" ")" => ast::Type(ast::BaseType::Unit, vec![]),
+    "#world" => ast::Type(ast::BaseType::World, vec![]),
+    "file" => ast::Type(ast::BaseType::File, vec![]),
+    "never" => ast::Type(ast::BaseType::Never, vec![]),
+
+    "[" <Type> "]" => ast::Type(ast::BaseType::List, vec![<>]),
+    "(" <params: SepsOne<Type, ",">> ")" => ast::Type(ast::BaseType::Tuple(params.len()), params),
+
+    "(" <Type> ")",
+}
