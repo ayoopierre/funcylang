@@ -381,13 +381,18 @@ pub fn typecheck(prog: ast::Program) {
     ctx.load_typedecls(&prog.typedecls);
     ctx.load_funcs(&prog.funcdecls);
 
-    let (_, main) = ctx.funcdecls.iter().find(|(name, _)| name == "main").unwrap();
-
-    let mut inferer = Inferer::new(&mut ctx.currtype, &ctx.functypes);
-    let (mut typ, constrs) = inferer.infer_func("main", main);
-    Solver::new(constrs, &mut typ).digest();
-
-    println!("main :: {};", typ);
+    for (name, func) in ctx.funcdecls.iter() {
+        let mut inferer = Inferer::new(&mut ctx.currtype, &ctx.functypes);
+        let inferred = inferer.infer_func(name, func);
+        if let Some(declared) = ctx.functypes.get(name) {
+            let mut map = HashMap::new();
+            if !declared.subtype(&inferred, &mut map) {
+                panic!("declared type doesn't match: {} & {}", declared, inferred);
+            }
+        } else {
+            ctx.functypes.insert(name.clone(), inferred);
+        }
+    }
 
     for (name, typ) in ctx.functypes.iter() {
         println!("{} :: {};", name, typ);
@@ -431,10 +436,10 @@ impl Type {
                     true
                 }
             }
-            (BaseType::Never(_), _) => true,
-            (_, BaseType::Never(_)) => false,
-            (BaseType::Var(_), _) => false,
+            (_, BaseType::Never(_)) => true,
+            (BaseType::Never(_), _) => false,
             (_, BaseType::Var(_)) => true,
+            (BaseType::Var(_), _) => false,
             _ => {
                 if self.base == other.base && self.params.len() == other.params.len() {
                     for (selfp, otherp) in zip(self.params.iter(), other.params.iter()).rev() {
@@ -567,7 +572,7 @@ impl<'c> Inferer<'c> {
         Scheme(free, typ)
     }
 
-    fn infer_func(&mut self, name: &str, func: &Func) -> (Type, VecDeque<(Type, Type)>) {
+    fn infer_func(&mut self, name: &str, func: &Func) -> Type {
         let mut constrs = VecDeque::new();
         let Func(args, body) = func;
         let mut targs = Vec::new();
@@ -584,13 +589,15 @@ impl<'c> Inferer<'c> {
         for targ in targs.into_iter().rev() {
             tfun = Type { base: BaseType::Fun, params: vec![targ, tfun] };
         }
-        if let Some(typ) = self.ctxget(name) {
-            constrs.push_back((tfun.clone(), typ));
+        if let Some(tdecl) = self.ctxget(name) {
+            constrs.push_back((tdecl, tfun.clone(), false));
         }
-        (tfun, constrs)
+
+        Solver::new(constrs, &mut tfun).digest();
+        tfun
     }
 
-    fn infer(&mut self, constrs: &mut VecDeque<(Type, Type)>, expr: &Expr) -> Type {
+    fn infer(&mut self, constrs: &mut VecDeque<(Type, Type, bool)>, expr: &Expr) -> Type {
         match expr {
             Expr::Fun(name) => {
                 if let Some(typ) = self.ctxget(name) {
@@ -604,7 +611,7 @@ impl<'c> Inferer<'c> {
                 let tfun = self.infer(constrs, fun);
                 let targ = self.infer(constrs, arg);
                 let tres = self.fresh();
-                constrs.push_back((tfun, Type { base: BaseType::Fun, params: vec![targ, tres.clone()] }));
+                constrs.push_back((tfun, Type { base: BaseType::Fun, params: vec![targ, tres.clone()] }, false));
                 tres
             }
             Expr::Let(binds, body) => {
@@ -612,6 +619,7 @@ impl<'c> Inferer<'c> {
                 for (_, bind) in binds.iter() {
                     let mut letconstrs = VecDeque::new();
                     let mut tbind = self.infer(&mut letconstrs, bind);
+                    constrs.append(&mut letconstrs.clone());
                     Solver::new(letconstrs, &mut tbind).digest();
                     let scheme = self.genr(tbind);
                     schemes.push(scheme);
@@ -646,8 +654,8 @@ impl<'c> Inferer<'c> {
                 let tcond = self.infer(constrs, cond);
                 let tthen = self.infer(constrs, then);
                 let tels = self.infer(constrs, els);
-                constrs.push_back((tcond, Type { base: BaseType::Bool, params: vec![] }));
-                constrs.push_back((tthen.clone(), tels));
+                constrs.push_back((tcond, Type { base: BaseType::Bool, params: vec![] }, false));
+                constrs.push_back((tthen.clone(), tels, true));
                 tthen
             }
             Expr::Int(_) => Type { base: BaseType::Int, params: vec![] },
@@ -668,12 +676,12 @@ impl<'c> Inferer<'c> {
 }
 
 struct Solver<'t> {
-    constrs: VecDeque<(Type, Type)>,
+    constrs: VecDeque<(Type, Type, bool)>,
     target: &'t mut Type,
 }
 
 impl<'t> Solver<'t> {
-    fn new(constrs: VecDeque<(Type, Type)>, target: &'t mut Type) -> Self {
+    fn new(constrs: VecDeque<(Type, Type, bool)>, target: &'t mut Type) -> Self {
         Self {
             constrs,
             target,
@@ -690,19 +698,21 @@ impl<'t> Solver<'t> {
         if typ.occurs(var) {
             panic!("recursive type: {} = {}", Type { base: BaseType::Var(var), params: vec![] }, typ);
         }
-        for (t1, t2) in self.constrs.iter_mut() {
+        for (t1, t2, _) in self.constrs.iter_mut() {
             t1.subst(var, typ.clone());
             t2.subst(var, typ.clone());
         }
         self.target.subst(var, typ);
     }
 
-    fn constr(&mut self, t1: Type, t2: Type) {
-        println!("{} -- {}")
+    fn constr(&mut self, t1: Type, t2: Type, pll: bool) {
+        //println!("{} -- {}", t1, t2);
         if t1 == t2 {
             return;
         }
         match (&t1.base, &t2.base) {
+            (BaseType::Never(_), BaseType::Var(var)) if !pll => self.bind(*var, t1),
+            (BaseType::Var(var), BaseType::Never(_)) if !pll => self.bind(*var, t2),
             (BaseType::Never(var), _) => self.bind(*var, t2),
             (_, BaseType::Never(var)) => self.bind(*var, t1),
             (BaseType::Var(var), _) => self.bind(*var, t2),
@@ -710,7 +720,7 @@ impl<'t> Solver<'t> {
             _ => {
                 if t1.base == t2.base && t1.params.len() == t2.params.len() {
                     for (p1, p2) in zip(t1.params.into_iter(), t2.params.into_iter()).rev() {
-                        self.constrs.push_front((p1, p2));
+                        self.constrs.push_front((p1, p2, pll));
                     }
                 } else {
                     panic!("types don't match: {} & {}", t1, t2);
@@ -720,8 +730,8 @@ impl<'t> Solver<'t> {
     }
 
     fn digest(mut self) {
-        while let Some((t1, t2)) = self.constrs.pop_front() {
-            self.constr(t1, t2);
+        while let Some((t1, t2, pll)) = self.constrs.pop_front() {
+            self.constr(t1, t2, pll);
         }
     }
 }
