@@ -13,5 +13,6 @@ fn main() {
 
     let mut prog = ast::Program::new();
     parser::ProgramParser::new().parse(&mut prog, &input).unwrap();
+    prog.deinfix();
     tir::typecheck(prog);
 }

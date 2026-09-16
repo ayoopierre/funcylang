@@ -32,10 +32,13 @@ enum Expr {
     Let(Vec<(LocVar, Expr)>, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     Lam(Vec<LocVar>, Box<Expr>),
+    Tpl(Vec<Expr>),
 
     Int(i32),
     Float(f64),
+    Char(char),
     Unit,
+    Nil,
     True,
     False,
     World,
@@ -43,15 +46,10 @@ enum Expr {
 }
 
 #[derive(Clone, Debug)]
-struct TypeDecl {
-    arity: usize,
-    typ: TypeType,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum TypeType {
-    Data,
-    Nwtp,
+enum TypeDecl {
+    Data(usize),
+    Nwtp(usize),
+    Alias(Vec<TypeVar>, Type),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,19 +78,29 @@ enum BaseType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct TypeVar(u64);
 
+impl TypeDecl {
+    fn arity(&self) -> usize {
+        match self {
+            TypeDecl::Data(n) => *n,
+            TypeDecl::Nwtp(n) => *n,
+            TypeDecl::Alias(params, _) => params.len(),
+        }
+    }
+}
+
 impl Context {
     fn new(prog: &ast::Program) -> Context {
         let mut typedecls = HashMap::new();
 
         for ast::DataDecl(name, params, _) in prog.datadecls.iter() {
-            let typedecl = TypeDecl { arity: params.len(), typ: TypeType::Data };
+            let typedecl = TypeDecl::Data(params.len());
             if typedecls.insert(name.clone(), typedecl).is_some() {
                 panic!("type with this name already exists: {}", name);
             }
         }
 
         for ast::NwtpDecl(name, params, ..) in prog.nwtpdecls.iter() {
-            let typedecl = TypeDecl { arity: params.len(), typ: TypeType::Nwtp };
+            let typedecl = TypeDecl::Nwtp(params.len());
             if typedecls.insert(name.clone(), typedecl).is_some() {
                 panic!("type with this name already exists: {}", name);
             }
@@ -110,16 +118,72 @@ impl Context {
         }
     }
 
+    fn load_aliases(&mut self, aliases: &Vec<ast::AliasDecl>) {
+        for ast::AliasDecl(name, params, typ) in aliases.iter() {
+            self.reset();
+            let mut varparams = Vec::new();
+            for param in params.iter() {
+                if self.name_used(param) {
+                    panic!("type name already used: {}", param);
+                }
+                let var = self.next_typevar();
+                self.typemap.insert(param.to_string(), var);
+                varparams.push(var);
+            }
+
+            let scheme = self.load_type(typ, false);
+            let typedecl = TypeDecl::Alias(varparams, scheme);
+            if self.typedecls.insert(name.clone(), typedecl).is_some() {
+                panic!("type with this name already exists: {}", name);
+            }
+        }
+    }
+
     fn add_ctrs(&mut self, prog: &ast::Program) {
+        let constyp = Type {
+            base: BaseType::Fun,
+            params: vec![
+                Type {
+                    base: BaseType::Var(TypeVar(1)),
+                    params: vec![],
+                },
+                Type {
+                    base: BaseType::Fun,
+                    params: vec![
+                        Type {
+                            base: BaseType::List,
+                            params: vec![
+                                Type {
+                                    base: BaseType::Var(TypeVar(1)),
+                                    params: vec![],
+                                },
+                            ],
+                        },
+                        Type {
+                            base: BaseType::List,
+                            params: vec![
+                                Type {
+                                    base: BaseType::Var(TypeVar(1)),
+                                    params: vec![],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        };
+        self.functypes.insert(":".into(), constyp);
+        self.funcnames.insert(":".into());
+
         for ast::DataDecl(name, params, ctrs) in prog.datadecls.iter() {
             self.reset();
             let mut outtype = Type {
                 base: BaseType::Decl(name.clone()),
                 params: Vec::new(),
             };
-            for param in params {
+            for param in params.iter() {
                 if self.name_used(param) {
-                    panic!("name already used: {}", param);
+                    panic!("type name already used: {}", param);
                 }
                 let base = self.get_typevar(param);
                 outtype.params.push(Type { base, params: vec![] });
@@ -127,7 +191,7 @@ impl Context {
             for ast::Ctr(ctrname, ctrparams) in ctrs.iter() {
                 let mut typ = outtype.clone();
                 for param in ctrparams.iter().rev() {
-                    let intype = self.load_type(param);
+                    let intype = self.load_type(param, true);
                     typ = Type {
                         base: BaseType::Fun,
                         params: vec![intype, typ],
@@ -144,14 +208,14 @@ impl Context {
                 base: BaseType::Decl(name.clone()),
                 params: Vec::new(),
             };
-            for param in params {
+            for param in params.iter() {
                 if self.name_used(param) {
-                    panic!("name already used: {}", param);
+                    panic!("type name already used: {}", param);
                 }
                 let base = self.get_typevar(param);
                 outtype.params.push(Type { base, params: vec![] });
             }
-            let intype = self.load_type(intype);
+            let intype = self.load_type(intype, true);
             let typ = Type {
                 base: BaseType::Fun,
                 params: vec![intype, outtype],
@@ -164,7 +228,7 @@ impl Context {
     fn load_typedecls(&mut self, decls: &Vec<ast::TypeDecl>) {
         for ast::TypeDecl(name, typ) in decls.iter() {
             self.reset();
-            let typ = self.load_type(typ);
+            let typ = self.load_type(typ, true);
             if self.functypes.insert(name.clone(), typ).is_some() {
                 panic!("type for this global already declared: {}", name);
             }
@@ -214,8 +278,8 @@ impl Context {
         self.typemap.clear();
     }
 
-    fn load_type(&mut self, typ: &ast::Type) -> Type {
-        let base = match &typ.0 {
+    fn load_type(&mut self, typ: &ast::Type, strict: bool) -> Type {
+        let mut base = match &typ.0 {
             ast::BaseType::Var(name) => {
                 if self.typedecls.contains_key(name) {
                     BaseType::Decl(name.clone())
@@ -236,17 +300,39 @@ impl Context {
             ast::BaseType::Never => BaseType::Never(self.next_typevar()),
         };
 
-        let arity = self.arity(&base);
-        if typ.1.len() < arity {
-            panic!("too few type arguments");
-        }
-        if typ.1.len() > arity {
-            panic!("too many type arguments");
-        }
-
         let mut params = Vec::new();
         for param in typ.1.iter() {
-            params.push(self.load_type(param));
+            params.push(self.load_type(param, true));
+        }
+
+        if strict {
+            if params.len() < self.arity(&base) {
+                panic!("too few type arguments");
+            }
+
+            while let BaseType::Decl(name) = &base {
+                if let Some(TypeDecl::Alias(vars, scheme)) = self.typedecls.get(name) {
+                    let mut rest = params.split_off(self.arity(&base));
+                    let mut aliased = scheme.clone();
+                    let mut tmap = HashMap::new();
+                    for (var, typ) in zip(vars.iter(), params.into_iter()) {
+                        tmap.insert(*var, typ);
+                    }
+                    aliased.inst(&tmap); // maybe TODO
+                    Type { base, params } = aliased;
+                    params.append(&mut rest);
+
+                    if params.len() < self.arity(&base) {
+                        panic!("too few type arguments");
+                    }
+                } else {
+                    break;
+                }
+            }
+
+            if params.len() > self.arity(&base) {
+                panic!("too many type arguments");
+            }
         }
 
         Type { base, params }
@@ -255,7 +341,7 @@ impl Context {
     fn arity(&self, base: &BaseType) -> usize {
         match base {
             BaseType::Decl(name) => {
-                self.typedecls.get(name).unwrap().arity
+                self.typedecls.get(name).unwrap().arity()
             }
             BaseType::Var(_) => 0,
             BaseType::Fun => 2,
@@ -364,19 +450,31 @@ impl Context {
                 let arg = self.load_expr(arg).into();
                 Expr::App(fun, arg)
             }
+            ast::Expr::Tpl(fields) => {
+                let mut newfields = Vec::new();
+                for field in fields.iter() {
+                    let field = self.load_expr(field);
+                    newfields.push(field);
+                }
+                Expr::Tpl(newfields)
+            }
             ast::Expr::Int(i) => Expr::Int(*i),
             ast::Expr::Float(f) => Expr::Float(*f),
+            ast::Expr::Char(c) => Expr::Char(*c),
             ast::Expr::Unit => Expr::Unit,
+            ast::Expr::Nil => Expr::Nil,
             ast::Expr::True => Expr::True,
             ast::Expr::False => Expr::False,
             ast::Expr::World => Expr::World,
             ast::Expr::Error => Expr::Error,
+            ast::Expr::Ops(..) => unreachable!(),
         }
     }
 }
 
 pub fn typecheck(prog: ast::Program) {
     let mut ctx = Context::new(&prog);
+    ctx.load_aliases(&prog.aliasdecls);
     ctx.add_ctrs(&prog);
     ctx.load_typedecls(&prog.typedecls);
     ctx.load_funcs(&prog.funcdecls);
@@ -658,9 +756,19 @@ impl<'c> Inferer<'c> {
                 constrs.push_back((tthen.clone(), tels, true));
                 tthen
             }
+            Expr::Tpl(fields) => {
+                let mut tfields = Vec::new();
+                for field in fields.iter() {
+                    let tfield = self.infer(constrs, field);
+                    tfields.push(tfield);
+                }
+                Type { base: BaseType::Tuple(fields.len()), params: tfields }
+            }
             Expr::Int(_) => Type { base: BaseType::Int, params: vec![] },
             Expr::Float(_) => Type { base: BaseType::Float, params: vec![] },
+            Expr::Char(_) => Type { base: BaseType::Char, params: vec![] },
             Expr::Unit => Type { base: BaseType::Unit, params: vec![] },
+            Expr::Nil => Type { base: BaseType::List, params: vec![self.fresh()] },
             Expr::True => Type { base: BaseType::Bool, params: vec![] },
             Expr::False => Type { base: BaseType::Bool, params: vec![] },
             Expr::World => Type { base: BaseType::World, params: vec![] },
@@ -706,7 +814,6 @@ impl<'t> Solver<'t> {
     }
 
     fn constr(&mut self, t1: Type, t2: Type, pll: bool) {
-        //println!("{} -- {}", t1, t2);
         if t1 == t2 {
             return;
         }

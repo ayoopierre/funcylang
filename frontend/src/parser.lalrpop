@@ -20,11 +20,27 @@ match {
 
 Ident: String = IDENT => <>.into();
 Int: i32 = INT => i32::from_str(<>).unwrap();
+Num: u32 = INT => u32::from_str(<>).unwrap();
 Float: f64 = FLOAT => f64::from_str(<>).unwrap();
 Operator: String = {
     OPERATOR => <>.into(),
     ":" => <>.into(),
 }
+Char: char = CHAR => {
+    let mut chars = <>.chars();
+    chars.next();
+    let c = chars.next().unwrap();
+    if c != '\\' {
+        c
+    } else {
+        match chars.next().unwrap() {
+            'n' => '\n',
+            'r' => '\r',
+            't' => '\t',
+            _ => panic!("invalid char"),
+        }
+    }
+};
 
 Seps<T, S>: Vec<T> = {
     <mut v: (<T> S)*> <e: T> => {
@@ -50,38 +66,69 @@ Decl: () = {
     DataDecl => prog.datadecls.push(<>),
     NwtpDecl => prog.nwtpdecls.push(<>),
     TypeDecl => prog.typedecls.push(<>),
+    FixtDecl => prog.fixtdecls.push(<>),
+    AliasDecl => prog.aliasdecls.push(<>),
+}
+
+FixtDecl: (String, u32, ast::Dir) = {
+    "infixl" <assoc: Num> <name: Operator> ";" => (name, assoc, ast::Dir::Left),
+    "infixr" <assoc: Num> <name: Operator> ";" => (name, assoc, ast::Dir::Right),
 }
 
 FuncDecl: ast::FuncDecl = {
     <name: Ident> <args: Ident*> "=" <body: Expr> ";" => ast::FuncDecl(name, args, body),
+    "(" <name: Operator> ")" <args: Ident*> "=" <body: Expr> ";" => ast::FuncDecl(name, args, body),
 }
 
 Expr: ast::Expr = {
-    ExprApp,
+    ExprOps,
+    ExprLam,
+    ExprOpsLam,
     "let" <binds: Seps<LetBind, ",">> "in" <body: Expr> => ast::Expr::Let(binds, body.into()),
     "if" <cond: Expr> "then" <then: Expr> "else" <els: Expr> => ast::Expr::If(cond.into(), then.into(), els.into()),
-    "\\" <args: Ident+> "->" <body: Expr> => ast::Expr::Lam(args, body.into()),
 }
 
 LetBind: (String, ast::Expr) = {
     <name: Ident> "=" <bind: Expr> => (name, bind),
 }
 
+ExprOpsLam: ast::Expr = {
+    <left: ExprOps> <op: Operator> <right: ExprLam> => left.op(op, right),
+}
+
+ExprLam: ast::Expr = {
+    "\\" <args: Ident+> "->" <body: Expr> => ast::Expr::Lam(args, body.into()),
+}
+
+ExprOps: ast::Expr = {
+    ExprInfix,
+    <left: ExprOps> <op: Operator> <right: ExprInfix> => left.op(op, right),
+}
+
+ExprInfix: ast::Expr = {
+    ExprApp,
+    <left: ExprApp> "`" <fun: Ident> "`" <right: ExprApp> =>
+        ast::Expr::Var(fun).app(left).app(right),
+}
+
 ExprApp: ast::Expr = {
     ExprAtom,
-    <fun: ExprApp> <arg: ExprAtom> => ast::Expr::App(fun.into(), arg.into()),
+    <fun: ExprApp> <arg: ExprAtom> => fun.app(arg),
 }
 
 ExprAtom: ast::Expr = {
     Ident => ast::Expr::Var(<>),
     Int => ast::Expr::Int(<>),
     Float => ast::Expr::Float(<>),
-    //Char => ast::Expr::Char(<>),
+    Char => ast::Expr::Char(<>),
     "true" => ast::Expr::True,
     "false" => ast::Expr::False,
     "error" => ast::Expr::Error,
     "#world" => ast::Expr::World,
     "(" ")" => ast::Expr::Unit,
+    "[" "]" => ast::Expr::Nil,
+    "(" <SepsOne<Expr, ",">> ")" => ast::Expr::Tpl(<>),
+    "(" <Operator> ")" => ast::Expr::Var(<>),
     "(" <Expr> ")",
 }
 
@@ -95,6 +142,10 @@ Ctr: ast::Ctr = {
 
 NwtpDecl: ast::NwtpDecl = {
     "newtype" <name: Ident> <params: Ident*> "=" <ctr: Ident> <typ: TypeAtom> ";" => ast::NwtpDecl(name, params, ctr, typ),
+}
+
+AliasDecl: ast::AliasDecl = {
+    "type" <name: Ident> <params: Ident*> "=" <typ: Type> ";" => ast::AliasDecl(name, params, typ),
 }
 
 TypeDecl: ast::TypeDecl = {
