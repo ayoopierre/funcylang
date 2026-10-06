@@ -10,6 +10,7 @@ struct Context {
     currtype: u64,
     currloc: u64,
     typemap: HashMap<String, TypeVar>,
+    ctrsmap: HashMap<String, (Vec<Type>, Type)>,
     locstack: Vec<(String, LocVar)>,
     typedecls: HashMap<String, TypeDecl>,
     funcnames: HashSet<String>,
@@ -18,7 +19,7 @@ struct Context {
 }
 
 #[derive(Clone, Debug)]
-struct Func(Vec<LocVar>, Expr);
+struct Func(Vec<Pat>, Expr);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct LocVar(u64);
@@ -29,9 +30,9 @@ enum Expr {
     Loc(LocVar),
 
     App(Box<Expr>, Box<Expr>),
-    Let(Vec<(LocVar, Expr)>, Box<Expr>),
+    Let(Vec<(Pat, Expr)>, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
-    Lam(Vec<LocVar>, Box<Expr>),
+    Lam(Vec<Pat>, Box<Expr>),
     Tpl(Vec<Expr>),
 
     Int(i32),
@@ -43,6 +44,17 @@ enum Expr {
     False,
     World,
     Error,
+}
+
+#[derive(Clone, Debug)]
+enum Pat {
+    Ign,
+    Loc(LocVar),
+    Cons(LocVar, LocVar),
+    Nil,
+    Unit,
+    Tpl(Vec<LocVar>),
+    Ctr(String, Vec<LocVar>),
 }
 
 #[derive(Clone, Debug)]
@@ -110,6 +122,7 @@ impl Context {
             currtype: 0,
             currloc: 0,
             typemap: HashMap::new(),
+            ctrsmap: HashMap::new(),
             locstack: Vec::new(),
             funcnames: HashSet::new(),
             functypes: HashMap::new(),
@@ -190,8 +203,10 @@ impl Context {
             }
             for ast::Ctr(ctrname, ctrparams) in ctrs.iter() {
                 let mut typ = outtype.clone();
+                let mut maptypes = Vec::new();
                 for param in ctrparams.iter().rev() {
                     let intype = self.load_type(param, true);
+                    maptypes.push(intype.clone());
                     typ = Type {
                         base: BaseType::Fun,
                         params: vec![intype, typ],
@@ -199,6 +214,9 @@ impl Context {
                 }
                 self.functypes.insert(ctrname.clone(), typ);
                 self.funcnames.insert(ctrname.clone());
+                if self.ctrsmap.insert(ctrname.clone(), (maptypes, outtype.clone())).is_some() {
+                    panic!("constructor name already used: {}", ctrname);
+                }
             }
         }
 
@@ -218,10 +236,13 @@ impl Context {
             let intype = self.load_type(intype, true);
             let typ = Type {
                 base: BaseType::Fun,
-                params: vec![intype, outtype],
+                params: vec![intype.clone(), outtype.clone()],
             };
             self.functypes.insert(ctrname.clone(), typ);
             self.funcnames.insert(ctrname.clone());
+            if self.ctrsmap.insert(ctrname.clone(), (vec![intype], outtype)).is_some() {
+                panic!("constructor name already used: {}", ctrname);
+            }
         }
     }
 
@@ -358,6 +379,85 @@ impl Context {
         }
     }
 
+    fn dedup_pats<'a, I: Iterator<Item=&'a ast::Pat>>(&self, pats: I) {
+        let mut used = HashSet::new();
+        for pat in pats {
+            match pat {
+                ast::Pat::Var(name) => {
+                    if !self.ctrsmap.contains_key(name) {
+                        if !used.insert(name.clone()) {
+                            panic!("binding already defined: {}", name);
+                        }
+                    }
+                }
+                ast::Pat::Cons(x, xs) => {
+                    if !used.insert(x.clone()) {
+                        panic!("binding already defined: {}", x);
+                    }
+                    if !used.insert(xs.clone()) {
+                        panic!("binding already defined: {}", xs);
+                    }
+                }
+                ast::Pat::Tpl(names) => {
+                    for name in names.iter() {
+                        if !used.insert(name.clone()) {
+                            panic!("binding already defined: {}", name);
+                        }
+                    }
+                }
+                ast::Pat::Ctr(_, names) => {
+                    for name in names.iter() {
+                        if !used.insert(name.clone()) {
+                            panic!("binding already defined: {}", name);
+                        }
+                    }
+                }
+                _ => (),
+            }
+        }
+    }
+
+    fn load_pat(&mut self, pat: &ast::Pat, num: &mut usize) -> Pat {
+        match pat {
+            ast::Pat::Var(name) => {
+                if self.ctrsmap.contains_key(name) {
+                    Pat::Ctr(name.clone(), vec![])
+                } else {
+                    *num += 1;
+                    Pat::Loc(self.push_locvar(name))
+                }
+            }
+            ast::Pat::Ctr(ctr, names) => {
+                if !self.ctrsmap.contains_key(ctr) {
+                    panic!("no such constructor: {}", ctr);
+                }
+                let mut locs = Vec::new();
+                for name in names.iter() {
+                    *num += 1;
+                    locs.push(self.push_locvar(name));
+                }
+                Pat::Ctr(ctr.clone(), locs)
+            }
+            ast::Pat::Cons(x, xs) => {
+                *num += 2;
+                let x = self.push_locvar(x);
+                let xs = self.push_locvar(xs);
+                Pat::Cons(x, xs)
+            }
+            ast::Pat::Tpl(names) => {
+                let mut locs = Vec::new();
+                for name in names.iter() {
+                    *num += 1;
+                    locs.push(self.push_locvar(name));
+                }
+                Pat::Tpl(locs)
+            }
+            ast::Pat::Ign => Pat::Ign,
+            ast::Pat::Nil => Pat::Nil,
+            ast::Pat::Unit => Pat::Unit,
+        }
+    }
+
     fn load_funcs(&mut self, funcs: &Vec<ast::FuncDecl>) {
         for ast::FuncDecl(name, ..) in funcs.iter() {
             if !self.funcnames.insert(name.clone()) {
@@ -365,17 +465,11 @@ impl Context {
             }
         }
         for ast::FuncDecl(name, args, body) in funcs.iter() {
-            let num = args.len();
-            for i in 1..num {
-                for j in 0..i {
-                    if args[i] == args[j] {
-                        panic!("argument already defined: {}", args[i]);
-                    }
-                }
-            }
+            self.dedup_pats(args.iter());
             let mut newargs = Vec::new();
+            let mut num = 0;
             for arg in args.iter() {
-                newargs.push(self.push_locvar(arg));
+                newargs.push(self.load_pat(arg, &mut num));
             }
             let newbody = self.load_expr(body);
             self.funcdecls.push((name.clone(), Func(newargs, newbody)));
@@ -397,22 +491,16 @@ impl Context {
                 }
             }
             ast::Expr::Let(binds, body) => {
-                let num = binds.len();
-                for i in 1..num {
-                    for j in 0..i {
-                        if binds[i].0 == binds[j].0 {
-                            panic!("let binding already defined: {}", binds[i].0);
-                        }
-                    }
-                }
+                self.dedup_pats(binds.iter().map(|(pat, _)| pat));
                 let mut exprs = Vec::new();
                 for (_, expr) in binds.iter() {
                     exprs.push(self.load_expr(expr));
                 }
                 let mut newbinds = Vec::new();
-                for ((name, _), expr) in zip(binds.iter(), exprs.into_iter()) {
-                    let var = self.push_locvar(name);
-                    newbinds.push((var, expr));
+                let mut num = 0;
+                for ((pat, _), expr) in zip(binds.iter(), exprs.into_iter()) {
+                    let pat = self.load_pat(pat, &mut num);
+                    newbinds.push((pat, expr));
                 }
                 let body = self.load_expr(body);
                 for _ in 0..num {
@@ -421,17 +509,11 @@ impl Context {
                 Expr::Let(newbinds, body.into())
             }
             ast::Expr::Lam(args, body) => {
-                let num = args.len();
-                for i in 1..num {
-                    for j in 0..i {
-                        if args[i] == args[j] {
-                            panic!("argument already defined: {}", args[i]);
-                        }
-                    }
-                }
+                self.dedup_pats(args.iter());
                 let mut newargs = Vec::new();
+                let mut num = 0;
                 for arg in args.iter() {
-                    newargs.push(self.push_locvar(arg));
+                    newargs.push(self.load_pat(arg, &mut num));
                 }
                 let body = self.load_expr(body);
                 for _ in 0..num {
@@ -480,7 +562,7 @@ pub fn typecheck(prog: ast::Program) {
     ctx.load_funcs(&prog.funcdecls);
 
     for (name, func) in ctx.funcdecls.iter() {
-        let mut inferer = Inferer::new(&mut ctx.currtype, &ctx.functypes);
+        let mut inferer = Inferer::new(&mut ctx.currtype, &ctx.functypes, &ctx.ctrsmap);
         let inferred = inferer.infer_func(name, func);
         if let Some(declared) = ctx.functypes.get(name) {
             let mut map = HashMap::new();
@@ -497,24 +579,19 @@ pub fn typecheck(prog: ast::Program) {
     }
 }
 
-#[derive(Debug, Clone)]
-struct Scheme(HashSet<TypeVar>, Type);
-
 impl Type {
-    fn free(&self, free: &mut HashSet<TypeVar>, bound: &HashSet<TypeVar>) {
+    fn free(&self, free: &mut HashSet<TypeVar>) {
         match &self.base {
             BaseType::Var(var) |
             BaseType::Never(var) => {
-                if !bound.contains(var) {
-                    free.insert(*var);
-                }
+                free.insert(*var);
             }
             BaseType::Decl(_) |
             BaseType::Fun |
             BaseType::Tuple(_) |
             BaseType::List => {
                 for param in self.params.iter() {
-                    param.free(free, bound);
+                    param.free(free);
                 }
             }
             _ => (),
@@ -555,8 +632,7 @@ impl Type {
 
     fn occurs(&self, var: TypeVar) -> bool {
         let mut free = HashSet::new();
-        let bound = HashSet::new();
-        self.free(&mut free, &bound);
+        self.free(&mut free);
         free.contains(&var)
     }
 
@@ -599,19 +675,37 @@ impl Type {
             _ => (),
         }
     }
+
+    fn genr(&self, currtype: &mut u64) -> Type {
+        let mut newtyp = self.clone();
+        let mut free = HashSet::new();
+        newtyp.free(&mut free);
+        let tmap: HashMap<_, _> = free.into_iter().map(|var| {
+            *currtype += 1;
+            let newvar = Type {
+                base: BaseType::Var(TypeVar(*currtype)),
+                params: vec![],
+            };
+            (var, newvar)
+        }).collect();
+        newtyp.inst(&tmap);
+        newtyp
+    }
 }
 
 struct Inferer<'c> {
     currtype: &'c mut u64,
     functypes: &'c HashMap<String, Type>,
-    env: HashMap<LocVar, Scheme>,
+    ctrsmap: &'c HashMap<String, (Vec<Type>, Type)>,
+    env: HashMap<LocVar, Type>,
 }
 
 impl<'c> Inferer<'c> {
-    fn new(currtype: &'c mut u64, functypes: &'c HashMap<String, Type>) -> Self {
+    fn new(currtype: &'c mut u64, functypes: &'c HashMap<String, Type>, ctrsmap: &'c HashMap<String, (Vec<Type>, Type)>) -> Self {
         Self {
             currtype,
             functypes,
+            ctrsmap,
             env: HashMap::new(),
         }
     }
@@ -624,8 +718,8 @@ impl<'c> Inferer<'c> {
         }
     }
 
-    fn envpush(&mut self, loc: LocVar, scheme: Scheme) {
-        self.env.insert(loc, scheme);
+    fn envpush(&mut self, loc: LocVar, typ: Type) {
+        self.env.insert(loc, typ);
     }
 
     fn envpop(&mut self, loc: &LocVar) {
@@ -633,55 +727,98 @@ impl<'c> Inferer<'c> {
     }
 
     fn envget(&mut self, loc: &LocVar) -> Type {
-        let scheme = self.env.get(loc).unwrap();
-        let Scheme(free, mut typ) = scheme.clone();
-        let tmap: HashMap<_, _> = free.into_iter().map(|var| (var, self.fresh())).collect();
-        typ.inst(&tmap);
-        typ
+        self.env.get(loc).unwrap().clone()
     }
 
     fn ctxget(&mut self, name: &str) -> Option<Type> {
         if let Some(typ) = self.functypes.get(name) {
-            let mut typ = typ.clone();
-            let bound = HashSet::new();
-            let mut free = HashSet::new();
-            typ.free(&mut free, &bound);
-            let tmap: HashMap<_, _> = free.into_iter().map(|var| (var, self.fresh())).collect();
-            typ.inst(&tmap);
-            Some(typ)
+            Some(typ.genr(self.currtype))
         } else {
             None
         }
     }
 
-    fn free(&self, free: &mut HashSet<TypeVar>) {
-        for Scheme(bound, typ) in self.env.values() {
-            typ.free(free, bound);
+    fn infer_pat(&mut self, pat: &Pat) -> Type {
+        match pat {
+            Pat::Loc(loc) => {
+                let typ = self.fresh();
+                self.envpush(*loc, typ.clone());
+                typ
+            }
+            Pat::Ctr(name, locs) => {
+                let (mut tfields, mut tout) = self.ctrsmap.get(name).unwrap().clone();
+                if locs.len() != tfields.len() {
+                    panic!("wrong number of fields in pattern: {}", name);
+                }
+                let mut free = HashSet::new();
+                tout.free(&mut free);
+                let mut tmap = HashMap::new();
+                for told in free.into_iter() {
+                    tmap.insert(told, self.fresh());
+                }
+                tout.inst(&tmap);
+                for (loc, mut tfield) in zip(locs.iter(), tfields.into_iter()) {
+                    tfield.inst(&tmap);
+                    self.envpush(*loc, tfield);
+                }
+                tout
+            }
+            Pat::Tpl(locs) => {
+                let mut typs = Vec::new();
+                for loc in locs.iter() {
+                    let typ = self.fresh();
+                    self.envpush(*loc, typ.clone());
+                    typs.push(typ);
+                }
+                Type { base: BaseType::Tuple(locs.len()), params: typs }
+            }
+            Pat::Cons(x, xs) => {
+                let tx = self.fresh();
+                self.envpush(*x, tx.clone());
+                let txs = Type { base: BaseType::List, params: vec![tx] };
+                self.envpush(*xs, txs.clone());
+                txs
+            }
+            Pat::Nil => Type { base: BaseType::List, params: vec![] },
+            Pat::Unit => Type { base: BaseType::Unit, params: vec![] },
+            Pat::Ign => self.fresh(),
         }
     }
 
-    fn genr(&self, typ: Type) -> Scheme {
-        let mut free_env = HashSet::new();
-        self.free(&mut free_env);
-
-        let mut free = HashSet::new();
-        typ.free(&mut free, &free_env);
-
-        Scheme(free, typ)
+    fn envpoppat(&mut self, pat: &Pat) {
+        match pat {
+            Pat::Loc(loc) => {
+                self.envpop(loc);
+            }
+            Pat::Ctr(_, locs) => {
+                for loc in locs.iter() {
+                    self.envpop(loc);
+                }
+            }
+            Pat::Tpl(locs) => {
+                for loc in locs.iter() {
+                    self.envpop(loc);
+                }
+            }
+            Pat::Cons(x, xs) => {
+                self.envpop(x);
+                self.envpop(xs);
+            }
+            _ => (),
+        }
     }
 
     fn infer_func(&mut self, name: &str, func: &Func) -> Type {
         let mut constrs = VecDeque::new();
         let Func(args, body) = func;
         let mut targs = Vec::new();
-        for arg in args.iter() {
-            let targ = self.fresh();
-            targs.push(targ.clone());
-            self.envpush(*arg, Scheme(HashSet::new(), targ));
+        for pat in args.iter() {
+            let targ = self.infer_pat(pat);
+            targs.push(targ);
         }
         let tbody = self.infer(&mut constrs, body);
-        for arg in args.iter() {
-            self.envpop(arg);
+        for pat in args.iter() {
+            self.envpoppat(pat);
         }
         let mut tfun = tbody;
         for targ in targs.into_iter().rev() {
@@ -713,34 +850,33 @@ impl<'c> Inferer<'c> {
                 tres
             }
             Expr::Let(binds, body) => {
-                let mut schemes = Vec::new();
+                let mut tbinds = Vec::new();
                 for (_, bind) in binds.iter() {
                     let mut letconstrs = VecDeque::new();
                     let mut tbind = self.infer(&mut letconstrs, bind);
                     constrs.append(&mut letconstrs.clone());
                     Solver::new(letconstrs, &mut tbind).digest();
-                    let scheme = self.genr(tbind);
-                    schemes.push(scheme);
+                    tbinds.push(tbind);
                 }
-                for ((loc, _), scheme) in zip(binds.iter(), schemes.into_iter()) {
-                    self.envpush(*loc, scheme);
+                for ((pat, _), tbind) in zip(binds.iter(), tbinds.into_iter()) {
+                    let tpat = self.infer_pat(pat);
+                    constrs.push_back((tpat, tbind, false));
                 }
                 let tbody = self.infer(constrs, body);
-                for (loc, _) in binds.iter() {
-                    self.envpop(loc);
+                for (pat, _) in binds.iter() {
+                    self.envpoppat(pat);
                 }
                 tbody
             }
             Expr::Lam(args, body) => {
                 let mut targs = Vec::new();
-                for arg in args.iter() {
-                    let targ = self.fresh();
-                    targs.push(targ.clone());
-                    self.envpush(*arg, Scheme(HashSet::new(), targ));
+                for pat in args.iter() {
+                    let targ = self.infer_pat(pat);
+                    targs.push(targ);
                 }
                 let tbody = self.infer(constrs, body);
-                for arg in args.iter() {
-                    self.envpop(arg);
+                for pat in args.iter() {
+                    self.envpoppat(pat);
                 }
                 let mut tfun = tbody;
                 for targ in targs.into_iter().rev() {

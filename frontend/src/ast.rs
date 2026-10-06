@@ -13,7 +13,7 @@ pub struct Program {
 }
 
 #[derive(Clone, Debug)]
-pub struct FuncDecl(pub String, pub Vec<String>, pub Expr); // Pat
+pub struct FuncDecl(pub String, pub Vec<Pat>, pub Expr);
 
 #[derive(Clone, Debug)]
 pub enum Expr {
@@ -22,9 +22,9 @@ pub enum Expr {
     Float(f64),
     Char(char),
     App(Box<Expr>, Box<Expr>),
-    Let(Vec<(String, Expr)>, Box<Expr>), // Pat
+    Let(Vec<(Pat, Expr)>, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
-    Lam(Vec<String>, Box<Expr>), // Pat
+    Lam(Vec<Pat>, Box<Expr>),
     Tpl(Vec<Expr>),
     Unit,
     Nil,
@@ -34,6 +34,17 @@ pub enum Expr {
     Error,
 
     Ops(Box<Expr>, VecDeque<(String, Expr)>),
+}
+
+#[derive(Clone, Debug)]
+pub enum Pat {
+    Ign,
+    Var(String),
+    Cons(String, String),
+    Nil,
+    Unit,
+    Tpl(Vec<String>),
+    Ctr(String, Vec<String>),
 }
 
 #[derive(Clone, Debug)]

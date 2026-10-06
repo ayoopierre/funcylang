@@ -56,6 +56,16 @@ SepsOne<T, S>: Vec<T> = {
     }
 }
 
+Pat: ast::Pat = {
+    "_" => ast::Pat::Ign,
+    Ident => ast::Pat::Var(<>),
+    "(" <x: Ident> ":" <xs: Ident> ")" => ast::Pat::Cons(x, xs),
+    "[" "]" => ast::Pat::Nil,
+    "(" ")" => ast::Pat::Unit,
+    "(" <SepsOne<Ident, ",">> ")" => ast::Pat::Tpl(<>),
+    "(" <ctr: Ident> <fields: Ident+> ")" => ast::Pat::Ctr(ctr, fields),
+}
+
 pub Program: () = {
     Decl,
     Program Decl,
@@ -76,8 +86,8 @@ FixtDecl: (String, u32, ast::Dir) = {
 }
 
 FuncDecl: ast::FuncDecl = {
-    <name: Ident> <args: Ident*> "=" <body: Expr> ";" => ast::FuncDecl(name, args, body),
-    "(" <name: Operator> ")" <args: Ident*> "=" <body: Expr> ";" => ast::FuncDecl(name, args, body),
+    <name: Ident> <args: Pat*> "=" <body: Expr> ";" => ast::FuncDecl(name, args, body),
+    "(" <name: Operator> ")" <args: Pat*> "=" <body: Expr> ";" => ast::FuncDecl(name, args, body),
 }
 
 Expr: ast::Expr = {
@@ -88,8 +98,8 @@ Expr: ast::Expr = {
     "if" <cond: Expr> "then" <then: Expr> "else" <els: Expr> => ast::Expr::If(cond.into(), then.into(), els.into()),
 }
 
-LetBind: (String, ast::Expr) = {
-    <name: Ident> "=" <bind: Expr> => (name, bind),
+LetBind: (ast::Pat, ast::Expr) = {
+    <pat: Pat> "=" <bind: Expr> => (pat, bind),
 }
 
 ExprOpsLam: ast::Expr = {
@@ -97,7 +107,7 @@ ExprOpsLam: ast::Expr = {
 }
 
 ExprLam: ast::Expr = {
-    "\\" <args: Ident+> "->" <body: Expr> => ast::Expr::Lam(args, body.into()),
+    "\\" <args: Pat+> "->" <body: Expr> => ast::Expr::Lam(args, body.into()),
 }
 
 ExprOps: ast::Expr = {
