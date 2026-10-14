@@ -38,7 +38,6 @@ pub enum Expr {
 
 #[derive(Clone, Debug)]
 pub enum Pat {
-    Ign,
     Var(String),
     Cons(String, String),
     Nil,

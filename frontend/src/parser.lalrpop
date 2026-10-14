@@ -19,6 +19,10 @@ match {
 }
 
 Ident: String = IDENT => <>.into();
+Bind: String = {
+    IDENT => <>.into(),
+    "_" => <>.into(),
+}
 Int: i32 = INT => i32::from_str(<>).unwrap();
 Num: u32 = INT => u32::from_str(<>).unwrap();
 Float: f64 = FLOAT => f64::from_str(<>).unwrap();
@@ -57,13 +61,12 @@ SepsOne<T, S>: Vec<T> = {
 }
 
 Pat: ast::Pat = {
-    "_" => ast::Pat::Ign,
-    Ident => ast::Pat::Var(<>),
-    "(" <x: Ident> ":" <xs: Ident> ")" => ast::Pat::Cons(x, xs),
+    Bind => ast::Pat::Var(<>),
+    "(" <x: Bind> ":" <xs: Bind> ")" => ast::Pat::Cons(x, xs),
     "[" "]" => ast::Pat::Nil,
     "(" ")" => ast::Pat::Unit,
-    "(" <SepsOne<Ident, ",">> ")" => ast::Pat::Tpl(<>),
-    "(" <ctr: Ident> <fields: Ident+> ")" => ast::Pat::Ctr(ctr, fields),
+    "(" <SepsOne<Bind, ",">> ")" => ast::Pat::Tpl(<>),
+    "(" <ctr: Ident> <fields: Bind+> ")" => ast::Pat::Ctr(ctr, fields),
 }
 
 pub Program: () = {
@@ -140,6 +143,16 @@ ExprAtom: ast::Expr = {
     "(" <SepsOne<Expr, ",">> ")" => ast::Expr::Tpl(<>),
     "(" <Operator> ")" => ast::Expr::Var(<>),
     "(" <Expr> ")",
+    ListLit,
+}
+
+ListLit: ast::Expr = {
+    "[" <exprs: Seps<Expr, ",">> "]" => {
+        let mut exprs = exprs.into_iter().chain(std::iter::once(ast::Expr::Nil));
+        let first = exprs.next().unwrap();
+        let rest = exprs.map(|e| (":".into(), e)).collect();
+        ast::Expr::Ops(first.into(), rest)
+    }
 }
 
 DataDecl: ast::DataDecl = {

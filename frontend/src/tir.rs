@@ -48,13 +48,12 @@ enum Expr {
 
 #[derive(Clone, Debug)]
 enum Pat {
-    Ign,
-    Loc(LocVar),
-    Cons(LocVar, LocVar),
+    Loc(Option<LocVar>),
+    Cons(Option<LocVar>, Option<LocVar>),
     Nil,
     Unit,
-    Tpl(Vec<LocVar>),
-    Ctr(String, Vec<LocVar>),
+    Tpl(Vec<Option<LocVar>>),
+    Ctr(String, Vec<Option<LocVar>>),
 }
 
 #[derive(Clone, Debug)]
@@ -385,29 +384,29 @@ impl Context {
             match pat {
                 ast::Pat::Var(name) => {
                     if !self.ctrsmap.contains_key(name) {
-                        if !used.insert(name.clone()) {
+                        if name != "_" && !used.insert(name.clone()) {
                             panic!("binding already defined: {}", name);
                         }
                     }
                 }
                 ast::Pat::Cons(x, xs) => {
-                    if !used.insert(x.clone()) {
+                    if x != "_" && !used.insert(x.clone()) {
                         panic!("binding already defined: {}", x);
                     }
-                    if !used.insert(xs.clone()) {
+                    if xs != "_" && !used.insert(xs.clone()) {
                         panic!("binding already defined: {}", xs);
                     }
                 }
                 ast::Pat::Tpl(names) => {
                     for name in names.iter() {
-                        if !used.insert(name.clone()) {
+                        if name != "_" && !used.insert(name.clone()) {
                             panic!("binding already defined: {}", name);
                         }
                     }
                 }
                 ast::Pat::Ctr(_, names) => {
                     for name in names.iter() {
-                        if !used.insert(name.clone()) {
+                        if name != "_" && !used.insert(name.clone()) {
                             panic!("binding already defined: {}", name);
                         }
                     }
@@ -420,11 +419,13 @@ impl Context {
     fn load_pat(&mut self, pat: &ast::Pat, num: &mut usize) -> Pat {
         match pat {
             ast::Pat::Var(name) => {
-                if self.ctrsmap.contains_key(name) {
+                if name == "_" {
+                    Pat::Loc(None)
+                } else if self.ctrsmap.contains_key(name) {
                     Pat::Ctr(name.clone(), vec![])
                 } else {
                     *num += 1;
-                    Pat::Loc(self.push_locvar(name))
+                    Pat::Loc(Some(self.push_locvar(name)))
                 }
             }
             ast::Pat::Ctr(ctr, names) => {
@@ -433,26 +434,42 @@ impl Context {
                 }
                 let mut locs = Vec::new();
                 for name in names.iter() {
-                    *num += 1;
-                    locs.push(self.push_locvar(name));
+                    if name == "_" {
+                        locs.push(None);
+                    } else {
+                        *num += 1;
+                        locs.push(Some(self.push_locvar(name)));
+                    }
                 }
                 Pat::Ctr(ctr.clone(), locs)
             }
             ast::Pat::Cons(x, xs) => {
-                *num += 2;
-                let x = self.push_locvar(x);
-                let xs = self.push_locvar(xs);
+                let x = if x == "_" {
+                    None
+                } else {
+                    *num += 1;
+                    Some(self.push_locvar(x))
+                };
+                let xs = if xs == "_" {
+                    None
+                } else {
+                    *num += 1;
+                    Some(self.push_locvar(xs))
+                };
                 Pat::Cons(x, xs)
             }
             ast::Pat::Tpl(names) => {
                 let mut locs = Vec::new();
                 for name in names.iter() {
-                    *num += 1;
-                    locs.push(self.push_locvar(name));
+                    if name == "_" {
+                        locs.push(None);
+                    } else {
+                        *num += 1;
+                        locs.push(Some(self.push_locvar(name)));
+                    }
                 }
                 Pat::Tpl(locs)
             }
-            ast::Pat::Ign => Pat::Ign,
             ast::Pat::Nil => Pat::Nil,
             ast::Pat::Unit => Pat::Unit,
         }
@@ -718,12 +735,16 @@ impl<'c> Inferer<'c> {
         }
     }
 
-    fn envpush(&mut self, loc: LocVar, typ: Type) {
-        self.env.insert(loc, typ);
+    fn envpush(&mut self, loc: Option<LocVar>, typ: Type) {
+        if let Some(loc) = loc {
+            self.env.insert(loc, typ);
+        }
     }
 
-    fn envpop(&mut self, loc: &LocVar) {
-        self.env.remove(loc);
+    fn envpop(&mut self, loc: &Option<LocVar>) {
+        if let Some(loc) = loc {
+            self.env.remove(loc);
+        }
     }
 
     fn envget(&mut self, loc: &LocVar) -> Type {
@@ -781,7 +802,6 @@ impl<'c> Inferer<'c> {
             }
             Pat::Nil => Type { base: BaseType::List, params: vec![] },
             Pat::Unit => Type { base: BaseType::Unit, params: vec![] },
-            Pat::Ign => self.fresh(),
         }
     }
 
