@@ -1,6 +1,6 @@
 # Project Schedule and Critical Path Analysis
 
-**Winter Semester – MIS WUT Project Team**
+**Winter Semester - MIS WUT Project Team**
 
 ---
 
@@ -27,13 +27,13 @@
 
 |        Week        | Milestone / Stage         | Scope of Work                                                                        | Accountable (RACI: A) |    Risk Buffer    |
 | :----------------: | :------------------------ | :----------------------------------------------------------------------------------- | :-------------------: | :---------------: |
-| **W01–W02** | Kickoff & Concept         | Scope agreement with supervisor, team charter, RACI, repository setup                |    Alice Kowalska    |       None       |
+| **W01-W02** | Kickoff & Concept         | Scope agreement with supervisor, team charter, RACI, repository setup                |    Alice Kowalska    |       None       |
 |   **W03**   | **Stage 1 (Lab)**   | Submission of Requirements Specification, MVP, NFR, Risk Register                    |    Alice Kowalska    |      3 days      |
 |   **W04**   | Technical Design          | C4 container diagram design, ERD schema, OpenAPI contracts                           |       Bob Nowak       |       None       |
 |   **W05**   | **Stage 2 (Lab)**   | Submission of Architecture and Technical Design Document                             |       Bob Nowak       |      2 days      |
-| **W06–W07** | Core Implementation       | Ingestion engine, database models, analytical model skeleton                         |   David Zieliński   |  Midterms (W07)  |
+| **W06-W07** | Core Implementation       | Ingestion engine, database models, analytical model skeleton                         |   David Zieliński   |  Midterms (W07)  |
 |   **W08**   | **Stage 3 (Lab)**   | Submission of Core Implementation (first working E2E trace)                          |   David Zieliński   |      4 days      |
-| **W09–W10** | Integration & UI          | React frontend, API integration, CI pipeline in GitHub Actions                       |   Carol Wiśniewska   |   Nov 1 Holiday   |
+| **W09-W10** | Integration & UI          | React frontend, API integration, CI pipeline in GitHub Actions                       |   Carol Wiśniewska   |   Nov 1 Holiday   |
 |   **W11**   | **Stage 4 (Lab)**   | Submission of Alpha Version and Integration Test Report                              |   Carol Wiśniewska   |      3 days      |
 |   **W12**   | **FEATURE FREEZE**  | Complete freeze on new features. System 100% stable                                  |       Everyone       | **2 weeks** |
 |   **W13**   | **Stage 5 (Lab)**   | **Final Application Acceptance** in MiNI lab, 1-page manual                    |       Everyone       |       None       |

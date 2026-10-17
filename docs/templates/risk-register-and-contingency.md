@@ -1,6 +1,6 @@
 # Risk Register & Contingency Plans
 
-**Engineering / Master's Degree Project – Faculty of MIS, WUT**
+**Engineering / Master's Degree Project - Faculty of MIS, WUT**
 
 ---
 
@@ -13,7 +13,7 @@
 | **RSK-03** | **Insufficient ML model accuracy**                     |         M         |          H          | David Z. | Immediate implementation of a simple baseline model (heuristics / simple baseline); result consultation with supervisor by week 6.  |
 | **RSK-04** | **Environment incompatibility in the MiNI laboratory** |         H         |        Crit        | David Z. | Full containerization using Docker Compose; test deployment on lab machines during Stages 2 and 4, not the night before acceptance. |
 | **RSK-05** | **Hardware failure (loss of data / code on laptop)**   |         M         |        Crit        | Everyone | Daily pushes to remote repository (GitLab/GitHub); versioning of models and datasets with SHA256 checksums.                         |
-| **RSK-06** | **Thesis writing workload accumulation in January**    |         H         |          H          | Alice K. | Incremental drafting of thesis chapters (Chapters 1–3 finished by week 11); peer reviews within the team.                          |
+| **RSK-06** | **Thesis writing workload accumulation in January**    |         H         |          H          | Alice K. | Incremental drafting of thesis chapters (Chapters 1-3 finished by week 11); peer reviews within the team.                          |
 | **RSK-07** | **Data leakage in experiments**                        |         M         |          H          | David Z. | Isolating the test dataset before any preprocessing; utilizing Pipeline objects in scikit-learn.                                    |
 
 ---
@@ -30,7 +30,7 @@
 
 * **Plan A (Primary):** Acquire production logs from an external industrial partner (under NDA).
 * **Plan B Trigger:** Legal consent / NDA not signed by the company by week 4 of the semester.
-* **Plan B (Contingency):** Utilize open reference datasets (NAB – Numenta Anomaly Benchmark and NASA Turbofan benchmarks) and generate synthetic anomalies using a dedicated generator.
+* **Plan B (Contingency):** Utilize open reference datasets (NAB - Numenta Anomaly Benchmark and NASA Turbofan benchmarks) and generate synthetic anomalies using a dedicated generator.
 
 ### Contingency Protocol 3: Live Demo Failure during Defense
 

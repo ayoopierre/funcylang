@@ -1,17 +1,17 @@
 # Team Charter and Responsibility Assignment Matrix (RACI)
 
-**Engineering / Master's Degree Project – Faculty of MIS, WUT**
+**Engineering / Master's Degree Project - Faculty of MIS, WUT**
 
 ---
 
 ## 1. General Project Information
 
-* **Project Title:** *DataStream – High-Performance Streaming Analytics and Time-Series Anomaly Detection System*
+* **Project Title:** *DataStream - High-Performance Streaming Analytics and Time-Series Anomaly Detection System*
 * **Project Team (Group A):**
-  * **Alice Kowalska** (Technical Lead / Architect) – `alice.kowalska@pw.edu.pl`
-  * **Bob Nowak** (Backend / Data Engineer) – `bob.nowak@pw.edu.pl`
-  * **Carol Wiśniewska** (Frontend / UX / QA) – `carol.wisniewska@pw.edu.pl`
-  * **David Zieliński** (MLOps / DevOps / Performance) – `david.zielinski@pw.edu.pl`
+  * **Alice Kowalska** (Technical Lead / Architect) - `alice.kowalska@pw.edu.pl`
+  * **Bob Nowak** (Backend / Data Engineer) - `bob.nowak@pw.edu.pl`
+  * **Carol Wiśniewska** (Frontend / UX / QA) - `carol.wisniewska@pw.edu.pl`
+  * **David Zieliński** (MLOps / DevOps / Performance) - `david.zielinski@pw.edu.pl`
 * **Supervisor:** Prof. Jan Promotorski, Ph.D., D.Sc., Eng.
 * **Laboratory Instructor:** Adam Laborancki, Ph.D., Eng.
 * **Main Repository:** `https://gitlab-stud.elka.pw.edu.pl/group-project-2024/datastream`
@@ -22,7 +22,7 @@
 
 * **Primary Communication Channel:** Slack/Discord channel `#team-datastream` (response time on business days $\le 12$h).
 * **Issue Tracker:** GitHub/GitLab Issues with Kanban board.
-* **Recurring Team Sync:** Every Tuesday at 18:00 (15–30 minutes, review of previous week and blockers).
+* **Recurring Team Sync:** Every Tuesday at 18:00 (15-30 minutes, review of previous week and blockers).
 * **Supervisor Consultations:** Bi-weekly (Thursdays 14:15), preceded by sending an agenda at least 24h prior to the meeting.
 
 ---
@@ -56,14 +56,14 @@ Role definitions:
 
 To protect the entire team from negative consequences caused by a lack of commitment from any individual member, a 3-stage protocol is established:
 
-1. **Stage I (Weeks 1–4, Internal Team Warning):**
+1. **Stage I (Weeks 1-4, Internal Team Warning):**
    * If a team member fails to complete assigned tasks in 2 consecutive sprints or misses sync meetings, the lead convenes a dedicated 1-on-1 meeting.
    * A 7-day remediation plan is agreed upon and documented in the Issue Tracker.
-2. **Stage II (Weeks 4–6, Notification to Supervisor):**
+2. **Stage II (Weeks 4-6, Notification to Supervisor):**
    * If performance does not improve, the supervisor is formally notified during the next consultation regarding critical path delays caused by lack of contribution from the individual.
-3. **Stage III (Weeks 6–8, Formal Escalation to Laboratory Instructor):**
+3. **Stage III (Weeks 6-8, Formal Escalation to Laboratory Instructor):**
    * Before the completion of Stage 3, the matter is officially escalated to the laboratory instructor with a request for grade differentiation or removal of the student from the team prior to defense.
-   * **Key Rule:** Escalating this issue late in weeks 12–15 is strictly unacceptable.
+   * **Key Rule:** Escalating this issue late in weeks 12-15 is strictly unacceptable.
 
 ---
 
