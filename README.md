@@ -15,4 +15,4 @@
 ## Execution
 The complete control-flow is done on the CPU. Front-end will generate largest possible DAGs of computational graph. For instance body of a lambda expression might be such DAG, which is some sequence of normal expressions with no
 control flow code. Code is represented as a tree with nodes being expressions. Having certain branch we can collapse it into the DAG which can be dispatched to GPU. We can optimize the DAG itself for CPU/GPU dispatch. We basically
-translate a sub-tree of DAGable expression into DAG computation. Additionally since we maintain cached values for lazy evaluation we need garbage-collector. The expression tree is maintained by each function. 
+translate a sub-tree of DAGable expression into DAG computation. Additionally since we maintain cached values for lazy evaluation we need garbage-collector. The expression tree is maintained by each function.
