@@ -1,6 +1,6 @@
 # Stage 1 Document: Requirements Specification and Project Scope
 
-**Engineering / Master's Degree Project – Faculty of MIS, WUT**
+**Engineering / Master's Degree Project - Faculty of MIS, WUT**
 
 ---
 
@@ -11,7 +11,7 @@
 | **1.0** | 15.10.2024 | Alice Kowalska | Baseline version for supervisor sign-off              |
 | **1.1** | 18.10.2024 |   Bob Nowak   | Added quantifiable non-functional requirements (NFRs) |
 
-* **Project Title:** *DataStream – High-Performance Streaming Analytics and Anomaly Detection System for Time-Series Data*
+* **Project Title:** *DataStream - High-Performance Streaming Analytics and Anomaly Detection System for Time-Series Data*
 * **Authors:** Alice Kowalska, Bob Nowak, Carol Wiśniewska, David Zieliński
 * **Supervisor:** Prof. Jan Promotorski, Ph.D., D.Sc., Eng.
 
@@ -25,7 +25,7 @@
 
 ## 3. Project Scope: MVP vs. Future Work (Scope Management)
 
-### 3.1. Minimum Viable Product (MVP – Passing Scope)
+### 3.1. Minimum Viable Product (MVP - Passing Scope)
 
 1. **Streaming Data Ingestion:** Ingesting measurement data points via REST API endpoints and WebSocket queues, supporting JSON and CSV formats.
 2. **Real-Time Analytical Engine:** Automated anomaly detection using a pre-trained Isolation Forest model and a statistical rolling z-score threshold.
