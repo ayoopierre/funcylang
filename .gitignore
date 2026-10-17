@@ -3,3 +3,5 @@ frontend/target
 /build/
 /build-release/
 /compile_commands.json
+.clangd
+private/
