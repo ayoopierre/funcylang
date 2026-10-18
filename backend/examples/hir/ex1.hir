@@ -1,6 +1,7 @@
 {
     "funcs": [
         {
+            "expr": "func",
             "name": "add",
             "params": [
 	            {"loc": 0, "usage": "1"},
