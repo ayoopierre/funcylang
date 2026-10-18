@@ -1,0 +1,28 @@
+{
+    "funcs": [
+        {
+            "name": "add",
+            "params": [
+	            {"loc": 0, "usage": "1"},
+	            {"loc": 1, "usage": 1}
+	        ],
+            "body": {
+                "expr": "app",
+                "func": {
+                    "expr": "blt",
+                    "name": "intadd"
+                },
+                "args": [
+                    {
+                        "expr": "loc",
+                        "loc": 0
+                    },
+                    {
+                        "expr": "loc",
+                        "loc": 1
+                    }
+                ]
+            }
+        }
+    ]
+}
