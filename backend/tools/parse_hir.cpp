@@ -1,0 +1,24 @@
+#include <cstdio>
+#include <funcy/hir/JsonParser.h>
+#include <llvm/ADT/StringRef.h>
+#include <llvm/Support/MemoryBuffer.h>
+
+int main(int argc, char **argv) {
+  if (argc != 2) {
+    std::printf("Provide valid .hir file path\n");
+    return 0;
+  }
+
+  auto buffer = llvm::MemoryBuffer::getFile(argv[1]);
+  if(!buffer){
+    std::printf("Failed to load file\n");
+    return 0;
+  }
+
+  llvm::StringRef json(buffer->get()->getBuffer());
+  auto program = funcy::hir::parseProgram(json, argv[1]);
+
+  std::printf("Program parsed...\n");
+
+  return 0;
+}

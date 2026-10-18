@@ -17,8 +17,13 @@ include(HandleLLVMOptions)
 set(FUNCY_BACKEND_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
 # Add sources of the funcylang backend library
+file(GLOB_RECURSE HIR_SRCS
+    CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/lib/hir/*.cpp"
+)
+
 add_library(funcy_backend
-  "${CMAKE_CURRENT_SOURCE_DIR}/lib/hir/AST.cpp"
+  ${HIR_SRCS}
 )
 add_library(funcy::backend ALIAS funcy_backend)
 
@@ -52,7 +57,7 @@ target_link_libraries(funcy_backend
 
 
 # Example binary
-add_executable(simple_test tools/test.cpp)
+add_executable(simple_test tools/parse_hir.cpp)
 target_link_libraries(simple_test PRIVATE funcy_backend LLVMOption)
 
 install(TARGETS funcy_backend simple_test
