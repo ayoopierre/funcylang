@@ -1,8 +1,17 @@
 use std::str::FromStr;
+use std::collections::HashSet;
+
+use lalrpop_util::ParseError;
 
 use crate::ast;
+use crate::err::File;
+use crate::parse_file;
 
-grammar(prog: &mut ast::Program);
+grammar(file: &'static File, parsed: &mut HashSet<String>, prog: &mut ast::Program);
+
+extern {
+    type Error = crate::err::CompileError;
+}
 
 match {
     r"\s*" => { },
@@ -75,12 +84,17 @@ pub Program: () = {
 }
 
 Decl: () = {
+    Import,
     FuncDecl => prog.funcdecls.push(<>),
     DataDecl => prog.datadecls.push(<>),
     NwtpDecl => prog.nwtpdecls.push(<>),
     TypeDecl => prog.typedecls.push(<>),
     FixtDecl => prog.fixtdecls.push(<>),
     AliasDecl => prog.aliasdecls.push(<>),
+}
+
+Import: () = {
+    "import" <name: Ident> ";" =>? parse_file(name, parsed, prog).map_err(|e| ParseError::User { error: e}),
 }
 
 FixtDecl: (String, u32, ast::Dir) = {

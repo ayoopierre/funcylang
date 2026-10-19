@@ -767,7 +767,7 @@ impl<'c> Inferer<'c> {
                 typ
             }
             Pat::Ctr(name, locs) => {
-                let (mut tfields, mut tout) = self.ctrsmap.get(name).unwrap().clone();
+                let (tfields, mut tout) = self.ctrsmap.get(name).unwrap().clone();
                 if locs.len() != tfields.len() {
                     panic!("wrong number of fields in pattern: {}", name);
                 }
