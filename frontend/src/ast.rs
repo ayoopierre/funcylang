@@ -1,5 +1,7 @@
 use std::collections::VecDeque;
 
+use crate::err::{Loc, CompileError};
+
 #[derive(Clone, Debug)]
 pub struct Program {
     pub funcdecls: Vec<FuncDecl>,
@@ -96,10 +98,12 @@ impl Program {
         }
     }
 
-    pub fn deinfix(&mut self) {
+    pub fn deinfix(&mut self) -> Result<(), CompileError> {
         for func in self.funcdecls.iter_mut() {
-            func.2.deinfix(&self.fixtdecls);
+            let FuncDecl(_, _, body) = func;
+            body.deinfix(&self.fixtdecls)?;
         }
+        Ok(())
     }
 }
 
@@ -117,51 +121,52 @@ impl Expr {
         }
     }
 
-    fn deinfix(&mut self, fixs: &Vec<(String, u32, Dir)>) {
+    fn deinfix(&mut self, fixs: &Vec<(String, u32, Dir)>) -> Result<(), CompileError> {
         match self {
             Expr::App(fun, arg) => {
-                fun.deinfix(fixs);
-                arg.deinfix(fixs);
+                fun.deinfix(fixs)?;
+                arg.deinfix(fixs)?;
             }
             Expr::Let(binds, body) => {
                 for (_, bind) in binds.iter_mut() {
-                    bind.deinfix(fixs);
+                    bind.deinfix(fixs)?;
                 }
-                body.deinfix(fixs);
+                body.deinfix(fixs)?;
             }
             Expr::If(cond, then, els) => {
-                cond.deinfix(fixs);
-                then.deinfix(fixs);
-                els.deinfix(fixs);
+                cond.deinfix(fixs)?;
+                then.deinfix(fixs)?;
+                els.deinfix(fixs)?;
             }
             Expr::Lam(_, body) => {
-                body.deinfix(fixs);
+                body.deinfix(fixs)?;
             }
             Expr::Tpl(fields) => {
                 for field in fields.iter_mut() {
-                    field.deinfix(fixs);
+                    field.deinfix(fixs)?;
                 }
             }
             Expr::Ops(first, rest) => {
-                first.deinfix(fixs);
+                first.deinfix(fixs)?;
                 for (_, expr) in rest.iter_mut() {
-                    expr.deinfix(fixs);
+                    expr.deinfix(fixs)?;
                 }
                 if let Expr::Ops(first, mut rest) = std::mem::replace(self, Expr::Unit) {
-                    *self = parse_prec(*first, &mut rest, 0, fixs);
+                    *self = parse_prec(*first, &mut rest, 0, fixs)?;
                 } else {
                     unreachable!();
                 }
             }
             _ => (),
         }
+        Ok(())
     }
 }
 
-fn parse_prec(mut lhs: Expr, rest: &mut VecDeque<(String, Expr)>, min_prec: u32, fixs: &Vec<(String, u32, Dir)>) -> Expr {
+fn parse_prec(mut lhs: Expr, rest: &mut VecDeque<(String, Expr)>, min_prec: u32, fixs: &Vec<(String, u32, Dir)>) -> Result<Expr, CompileError> {
     while let Some((op, _)) = rest.front() {
         let (_, prec, _) = fixs.iter().find(|(name, _, _)| name == op)
-            .expect(&format!("operator ({}) without declared precedance", op));
+            .ok_or(CompileError::Precedence(op.clone()))?;
         if !(*prec >= min_prec) {
             break;
         }
@@ -170,7 +175,7 @@ fn parse_prec(mut lhs: Expr, rest: &mut VecDeque<(String, Expr)>, min_prec: u32,
         let op_prec = *prec;
         while let Some((op, _)) = rest.front() {
             let (_, prec, dir) = fixs.iter().find(|(name, _, _)| name == op)
-                .expect(&format!("operator ({}) without declared precedance", op));
+                .ok_or(CompileError::Precedence(op.clone()))?;
             if !(*prec > op_prec || (*dir == Dir::Right && *prec == op_prec)) {
                 break;
             }
@@ -179,9 +184,9 @@ fn parse_prec(mut lhs: Expr, rest: &mut VecDeque<(String, Expr)>, min_prec: u32,
             } else {
                 op_prec
             };
-            rhs = parse_prec(rhs, rest, new_prec, fixs);
+            rhs = parse_prec(rhs, rest, new_prec, fixs)?;
         }
         lhs = op.app(lhs).app(rhs);
     }
-    lhs
+    Ok(lhs)
 }

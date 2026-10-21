@@ -1,4 +1,7 @@
+use std::env;
 use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::ffi::OsString;
 use std::io::Read;
 use std::process::ExitCode;
 use std::collections::HashSet;
@@ -10,23 +13,25 @@ use err::CompileError;
 
 lalrpop_mod!(parser);
 mod ast;
-mod tir;
 mod err;
 
 #[derive(Parser, Debug)]
 struct Options {
-    name: String,
+    path: PathBuf,
 }
 
-pub fn parse_file(name: String, parsed: &mut HashSet<String>, prog: &mut ast::Program) -> Result<(), CompileError> {
+pub fn parse_file(name: OsString, parsed: &mut HashSet<OsString>, prog: &mut ast::Program) -> Result<(), CompileError> {
     if parsed.contains(&name) {
         return Ok(());
     }
     parsed.insert(name.clone());
-    let filename = format!("{}.fl", name);
-    let mut file = File::open(&filename).map_err(|e| CompileError::File(filename.clone(), e))?;
+
+    let mut filename = Path::new(&name).to_path_buf();
+    filename.add_extension("fl");
+
+    let mut file = File::open(&filename).map_err(|e| CompileError::IO(None, Some(filename.clone()), e))?;
     let mut content = String::new();
-    file.read_to_string(&mut content).map_err(|e| CompileError::File(filename.clone(), e))?;
+    file.read_to_string(&mut content).map_err(|e| CompileError::IO(None, Some(filename.clone()), e))?;
 
     let lines: Vec<_> = content.lines().map(|l| content.substr_range(l).unwrap()).collect();
     let file = Box::leak(Box::new(err::File {
@@ -41,13 +46,30 @@ pub fn parse_file(name: String, parsed: &mut HashSet<String>, prog: &mut ast::Pr
 fn run() -> Result<(), CompileError> {
     let opts = Options::parse();
 
+    let ext = opts.path.extension()
+        .ok_or(CompileError::Filename(opts.path.clone()))?;
+
+    if ext != "fl" {
+        return Err(CompileError::Filename(opts.path.clone()));
+    }
+
+    let name = opts.path.file_stem()
+        .ok_or(CompileError::Filename(opts.path.clone()))?
+        .to_os_string();
+
+    let full_path = opts.path.canonicalize()
+        .map_err(|e| CompileError::IO(None, Some(opts.path.clone()), e))?;
+    let working_dir = full_path.parent()
+        .ok_or(CompileError::Filename(opts.path.clone()))?;
+
+    env::set_current_dir(working_dir)
+        .map_err(|e| CompileError::IO(None, Some(working_dir.into()), e))?;
+
     let mut parsed = HashSet::new();
     let mut prog = ast::Program::new();
-    parse_file(opts.name, &mut parsed, &mut prog)?;
+    parse_file(name, &mut parsed, &mut prog)?;
 
-    prog.deinfix();
-
-    tir::typecheck(prog);
+    prog.deinfix()?;
 
     Ok(())
 }

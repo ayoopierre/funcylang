@@ -1,4 +1,5 @@
 use std::range::Range;
+use std::path::PathBuf;
 
 use lalrpop_util::ParseError;
 use crate::parser::Token;
@@ -6,67 +7,99 @@ use colored::Colorize;
 
 #[derive(Debug)]
 pub struct File {
-    pub name: String,
+    pub name: PathBuf,
     pub content: String,
     pub lines: Vec<Range<usize>>,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Location {
+pub struct Loc {
     pub file: &'static File,
     pub range: Range<usize>,
 }
 
-impl std::fmt::Display for Location {
+impl std::ops::Add for Loc {
+    type Output = Loc;
+
+    fn add(self, other: Loc) -> Loc {
+        use std::cmp::{min, max};
+        Loc {
+            file: self.file,
+            range: Range {
+                start: min(self.range.start, other.range.start),
+                end: max(self.range.end, other.range.end),
+            },
+        }
+    }
+}
+
+impl std::ops::AddAssign for Loc {
+    fn add_assign(&mut self, other: Loc) {
+        *self = *self + other;
+    }
+}
+
+pub fn loc(file: &'static File, start: usize, end: usize) -> Loc {
+    Loc {
+        file,
+        range: Range { start, end },
+    }
+}
+
+impl std::fmt::Display for Loc {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if let Some((i, line)) = self.file.lines.iter().enumerate().find(|(_, line)| line.contains(&self.range.start)) {
             let start = self.range.start - line.start;
             if let Some((j, _)) = self.file.lines.iter().enumerate().find(|(_, line)| line.contains(&(self.range.end - 1))) {
                 if i == j {
                     let end = self.range.end - line.start;
-                    writeln!(f, "in file {} line {}", self.file.name.bold(), i + 1)?;
+                    writeln!(f, "in file {} line {}", self.file.name.to_string_lossy().bold(), i + 1)?;
                     writeln!(f, "{}", &self.file.content[*line])?;
-                    writeln!(f, "{}", format!("{}^{}", " ".repeat(start), "~".repeat(end - start - 1)).red())
+                    writeln!(f, "{}", format!("{}{}", " ".repeat(start), "^".repeat(end - start)).red())
                 } else {
-                    writeln!(f, "in file {} lines {} to {}", self.file.name.bold(), i + 1, j + 1)
+                    writeln!(f, "in file {} lines {} to {}", self.file.name.to_string_lossy().bold(), i + 1, j + 1)
                 }
             } else {
-                writeln!(f, "in file {} line {}", self.file.name.bold(), i + 1)?;
+                writeln!(f, "in file {} line {}", self.file.name.to_string_lossy().bold(), i + 1)?;
                 writeln!(f, "{}", &self.file.content[*line])?;
                 writeln!(f, "{}", format!("{}^", " ".repeat(start)).red())
             }
         } else {
-            writeln!(f, "in file {}", self.file.name.bold())
+            writeln!(f, "in file {}", self.file.name.to_string_lossy().bold())
         }
     }
 }
 
 #[derive(Debug)]
 pub enum CompileError {
-    File(String, std::io::Error),
-    InvalidToken(Location),
-    UnrecognizedEof(Location, Vec<String>),
-    UnrecognizedToken(Location, Vec<String>),
-    ExtraToken(Location),
+    IO(Option<Loc>, Option<PathBuf>, std::io::Error),
+    Filename(PathBuf),
+
+    InvalidToken(Loc),
+    UnrecognizedEof(Loc, Vec<String>),
+    UnrecognizedToken(Loc, Vec<String>),
+    ExtraToken(Loc),
+
+    Precedence(String),
 }
 
 impl CompileError {
     pub fn from_parse(e: ParseError<usize, Token<'_>, CompileError>, file: &'static File) -> Self {
         match e {
             ParseError::InvalidToken { location } => {
-                let loc = Location { file, range: Range { start: location, end: location + 1 } };
+                let loc = Loc { file, range: Range { start: location, end: location + 1 } };
                 CompileError::InvalidToken(loc)
             }
             ParseError::UnrecognizedEof { location, expected } => {
-                let loc = Location { file, range: Range { start: location, end: location + 1 } };
+                let loc = Loc { file, range: Range { start: location, end: location + 1 } };
                 CompileError::UnrecognizedEof(loc, expected)
             }
             ParseError::UnrecognizedToken { token: (start, _, end), expected } => {
-                let loc = Location { file, range: Range { start, end } };
+                let loc = Loc { file, range: Range { start, end } };
                 CompileError::UnrecognizedToken(loc, expected)
             }
             ParseError::ExtraToken { token: (start, _, end) } => {
-                let loc = Location { file, range: Range { start, end } };
+                let loc = Loc { file, range: Range { start, end } };
                 CompileError::ExtraToken(loc)
             }
             ParseError::User { error } => error,
@@ -77,8 +110,19 @@ impl CompileError {
 impl std::fmt::Display for CompileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CompileError::File(name, e) => {
-                writeln!(f, "{}", format!("{}: {}", name, e).red())
+            CompileError::IO(loc, filename, e) => {
+                if let Some(filename) = filename {
+                    writeln!(f, "{}", format!("{}: {}", filename.display(), e).red())?;
+                } else {
+                    writeln!(f, "{}", e.to_string().red())?;
+                }
+                if let Some(loc) = loc {
+                    write!(f, "{}", loc)?;
+                }
+                Ok(())
+            }
+            CompileError::Filename(filename) => {
+                writeln!(f, "{}", format!("{}: not a valid funcylang file name", filename.display()).red())
             }
             CompileError::InvalidToken(loc) => {
                 writeln!(f, "{}", "parse error: invalid token".red())?;
@@ -105,6 +149,10 @@ impl std::fmt::Display for CompileError {
             CompileError::ExtraToken(loc) => {
                 writeln!(f, "{}", "parse error: unexpected token".red())?;
                 write!(f, "{}", loc)
+            }
+            CompileError::Precedence(op) => {
+                writeln!(f, "{}", format!("parse error: operator ({}) without declared precedence", op).red())
+                //write!(f, "{}", loc)
             }
         }
     }
