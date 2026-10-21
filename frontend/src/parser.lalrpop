@@ -1,13 +1,14 @@
 use std::str::FromStr;
 use std::collections::HashSet;
+use std::ffi::OsString;
 
 use lalrpop_util::ParseError;
 
 use crate::ast;
-use crate::err::File;
+use crate::err::{CompileError, File, loc};
 use crate::parse_file;
 
-grammar(file: &'static File, parsed: &mut HashSet<String>, prog: &mut ast::Program);
+grammar(file: &'static File, parsed: &mut HashSet<OsString>, prog: &mut ast::Program);
 
 extern {
     type Error = crate::err::CompileError;
@@ -17,10 +18,11 @@ match {
     r"\s*" => { },
     r"--[^\n\r]*[\n\r]*" => { },
     r"[A-Za-z][A-Za-z0-9_']*" => IDENT,
+    r"`[A-Za-z][A-Za-z0-9_']*`" => INFIX,
     r"#[A-Za-z_]+" => BUILTIN,
     r"[0-9]+" => INT,
     r"[0-9]*\.[0-9]+" => FLOAT,
-    r"'([^'\\]|\\[ntr])'" => CHAR,
+    r"'([^'\\]|\\[\\ntr'])'" => CHAR,
     r#""[^"]*""# => STRING,
     _
 } else {
@@ -28,6 +30,7 @@ match {
 }
 
 Ident: String = IDENT => <>.into();
+Infix: String = INFIX => <>.into();
 Bind: String = {
     IDENT => <>.into(),
     "_" => <>.into(),
@@ -50,7 +53,9 @@ Char: char = CHAR => {
             'n' => '\n',
             'r' => '\r',
             't' => '\t',
-            _ => panic!("invalid char"),
+            '\\' => '\\',
+            '\'' => '\'',
+            _ => panic!(),
         }
     }
 };
@@ -94,7 +99,15 @@ Decl: () = {
 }
 
 Import: () = {
-    "import" <name: Ident> ";" =>? parse_file(name, parsed, prog).map_err(|e| ParseError::User { error: e}),
+    "import" <l: @L> <name: Ident> <r: @R> ";" =>? {
+        parse_file(name.into(), parsed, prog).map_err(|e| {
+            if let CompileError::IO(None, filename, ioerr) = e {
+                ParseError::User { error: CompileError::IO(Some(loc(file, l, r)), filename, ioerr) }
+            } else {
+                ParseError::User { error: e }
+            }
+        })
+    }
 }
 
 FixtDecl: (String, u32, ast::Dir) = {
@@ -134,7 +147,7 @@ ExprOps: ast::Expr = {
 
 ExprInfix: ast::Expr = {
     ExprApp,
-    <left: ExprApp> "`" <fun: Ident> "`" <right: ExprApp> =>
+    <left: ExprApp> <fun: Infix> <right: ExprApp> =>
         ast::Expr::Var(fun).app(left).app(right),
 }
 
@@ -144,18 +157,18 @@ ExprApp: ast::Expr = {
 }
 
 ExprAtom: ast::Expr = {
-    Ident => ast::Expr::Var(<>),
-    Int => ast::Expr::Int(<>),
-    Float => ast::Expr::Float(<>),
-    Char => ast::Expr::Char(<>),
+    <x: Ident> => ast::Expr::Var(x),
+    <i: Int> => ast::Expr::Int(i),
+    <f: Float> => ast::Expr::Float(f),
+    <c: Char> => ast::Expr::Char(c),
     "true" => ast::Expr::True,
     "false" => ast::Expr::False,
     "error" => ast::Expr::Error,
     "#world" => ast::Expr::World,
     "(" ")" => ast::Expr::Unit,
     "[" "]" => ast::Expr::Nil,
-    "(" <SepsOne<Expr, ",">> ")" => ast::Expr::Tpl(<>),
-    "(" <Operator> ")" => ast::Expr::Var(<>),
+    "(" <xs: SepsOne<Expr, ",">> ")" => ast::Expr::Tpl(xs),
+    "(" <op: Operator> ")" => ast::Expr::Var(op),
     "(" <Expr> ")",
     ListLit,
 }
