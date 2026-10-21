@@ -41,7 +41,7 @@ Role definitions:
 | **Language specification & grammar (parser)**                    |       C        | **A / R** |
 | **Type checker (incl. static tensor shapes)**                    |       C        | **A / R** |
 | **Frontend→backend IR contract (`ir-design.md`)**                 |       C        | **A / R** |
-| **Recursion analysis for mapped functions**                      |       C        | **A / R** |
+| **Recursion analysis for dataflow functions**                    |       C        | **A / R** |
 | **DAG extraction / CFG region formation**                        | **A / R** |       R        |
 | **MLIR lowering - CPU (vectorised)**                             | **A / R** |       I        |
 | **MLIR lowering - GPU (CUDA / NVVM)**                            | **A / R** |       I        |
