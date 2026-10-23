@@ -16,7 +16,13 @@ pub struct Program {
 pub struct FuncDecl(pub String, pub Vec<Pat>, pub Expr);
 
 #[derive(Clone, Debug)]
-pub enum Expr {
+pub struct Expr {
+    pub loc: Loc,
+    pub typ: Exprt,
+}
+
+#[derive(Clone, Debug)]
+pub enum Exprt {
     Var(String),
     Int(i32),
     Float(f64),
@@ -24,6 +30,7 @@ pub enum Expr {
     App(Box<Expr>, Box<Expr>),
     Let(Vec<(Pat, Expr)>, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
+    Match(Box<Expr>, Vec<(Pat, Expr)>),
     Lam(Vec<Pat>, Box<Expr>),
     Tpl(Vec<Expr>),
     Unit,
@@ -33,7 +40,7 @@ pub enum Expr {
     World,
     Error,
 
-    Ops(Box<Expr>, VecDeque<(String, Expr)>),
+    Ops(Box<Expr>, VecDeque<(String, Loc, Expr)>),
 }
 
 #[derive(Clone, Debug)]
@@ -108,50 +115,62 @@ impl Program {
 }
 
 impl Expr {
-    pub fn app(self, arg: Expr) -> Expr {
-        Expr::App(self.into(), arg.into())
+    pub fn new(typ: Exprt, loc: Loc) -> Expr {
+        Expr { typ, loc }
     }
 
-    pub fn op(mut self, op: String, other: Expr) -> Expr {
-        if let Expr::Ops(_, ops) = &mut self {
-            ops.push_back((op, other));
+    pub fn app(self, arg: Expr) -> Expr {
+        let sum = self.loc + arg.loc;
+        Expr::new(Exprt::App(self.into(), arg.into()), sum)
+    }
+
+    pub fn op(mut self, op: String, loc: Loc, other: Expr) -> Expr {
+        if let Exprt::Ops(_, ops) = &mut self.typ {
+            ops.push_back((op, loc, other));
             self
         } else {
-            Expr::Ops(self.into(), [(op, other)].into())
+            let sum = self.loc + other.loc;
+            Expr::new(Exprt::Ops(self.into(), [(op, loc, other)].into()), sum)
         }
     }
 
     fn deinfix(&mut self, fixs: &Vec<(String, u32, Dir)>) -> Result<(), CompileError> {
-        match self {
-            Expr::App(fun, arg) => {
+        match &mut self.typ {
+            Exprt::App(fun, arg) => {
                 fun.deinfix(fixs)?;
                 arg.deinfix(fixs)?;
             }
-            Expr::Let(binds, body) => {
+            Exprt::Let(binds, body) => {
                 for (_, bind) in binds.iter_mut() {
                     bind.deinfix(fixs)?;
                 }
                 body.deinfix(fixs)?;
             }
-            Expr::If(cond, then, els) => {
+            Exprt::If(cond, then, els) => {
                 cond.deinfix(fixs)?;
                 then.deinfix(fixs)?;
                 els.deinfix(fixs)?;
             }
-            Expr::Lam(_, body) => {
+            Exprt::Match(scrut, alts) => {
+                scrut.deinfix(fixs)?;
+                for (_, alt) in alts.iter_mut() {
+                    alt.deinfix(fixs)?;
+                }
+            }
+            Exprt::Lam(_, body) => {
                 body.deinfix(fixs)?;
             }
-            Expr::Tpl(fields) => {
+            Exprt::Tpl(fields) => {
                 for field in fields.iter_mut() {
                     field.deinfix(fixs)?;
                 }
             }
-            Expr::Ops(first, rest) => {
+            Exprt::Ops(first, rest) => {
                 first.deinfix(fixs)?;
-                for (_, expr) in rest.iter_mut() {
+                for (_, _, expr) in rest.iter_mut() {
                     expr.deinfix(fixs)?;
                 }
-                if let Expr::Ops(first, mut rest) = std::mem::replace(self, Expr::Unit) {
+                if let Exprt::Ops(first, mut rest) = std::mem::replace(&mut self.typ, Exprt::Unit) {
                     *self = parse_prec(*first, &mut rest, 0, fixs)?;
                 } else {
                     unreachable!();
@@ -163,19 +182,19 @@ impl Expr {
     }
 }
 
-fn parse_prec(mut lhs: Expr, rest: &mut VecDeque<(String, Expr)>, min_prec: u32, fixs: &Vec<(String, u32, Dir)>) -> Result<Expr, CompileError> {
-    while let Some((op, _)) = rest.front() {
+fn parse_prec(mut lhs: Expr, rest: &mut VecDeque<(String, Loc, Expr)>, min_prec: u32, fixs: &Vec<(String, u32, Dir)>) -> Result<Expr, CompileError> {
+    while let Some((op, loc, _)) = rest.front() {
         let (_, prec, _) = fixs.iter().find(|(name, _, _)| name == op)
-            .ok_or(CompileError::Precedence(op.clone()))?;
+            .ok_or(CompileError::Precedence(*loc, op.clone()))?;
         if !(*prec >= min_prec) {
             break;
         }
-        let (op, mut rhs) = rest.pop_front().unwrap();
-        let op = Expr::Var(op);
+        let (op, loc, mut rhs) = rest.pop_front().unwrap();
+        let op = Expr::new(Exprt::Var(op), loc);
         let op_prec = *prec;
-        while let Some((op, _)) = rest.front() {
+        while let Some((op, loc, _)) = rest.front() {
             let (_, prec, dir) = fixs.iter().find(|(name, _, _)| name == op)
-                .ok_or(CompileError::Precedence(op.clone()))?;
+                .ok_or(CompileError::Precedence(*loc, op.clone()))?;
             if !(*prec > op_prec || (*dir == Dir::Right && *prec == op_prec)) {
                 break;
             }
