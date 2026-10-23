@@ -80,7 +80,7 @@ pub enum CompileError {
     UnrecognizedToken(Loc, Vec<String>),
     ExtraToken(Loc),
 
-    Precedence(String),
+    Precedence(Loc, String),
 }
 
 impl CompileError {
@@ -150,9 +150,9 @@ impl std::fmt::Display for CompileError {
                 writeln!(f, "{}", "parse error: unexpected token".red())?;
                 write!(f, "{}", loc)
             }
-            CompileError::Precedence(op) => {
-                writeln!(f, "{}", format!("parse error: operator ({}) without declared precedence", op).red())
-                //write!(f, "{}", loc)
+            CompileError::Precedence(loc, op) => {
+                writeln!(f, "{}", format!("parse error: operator ({}) without declared precedence", op).red())?;
+                write!(f, "{}", loc)
             }
         }
     }

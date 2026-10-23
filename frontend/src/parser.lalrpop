@@ -4,7 +4,7 @@ use std::ffi::OsString;
 
 use lalrpop_util::ParseError;
 
-use crate::ast;
+use crate::ast::{self, Expr, Exprt};
 use crate::err::{CompileError, File, loc};
 use crate::parse_file;
 
@@ -74,6 +74,13 @@ SepsOne<T, S>: Vec<T> = {
     }
 }
 
+SepsMaybe<T, S>: Vec<T> = {
+    <mut v: (<T> S)*> <e: T> S? => {
+        v.push(e);
+        v
+    }
+}
+
 Pat: ast::Pat = {
     Bind => ast::Pat::Var(<>),
     "(" <x: Bind> ":" <xs: Bind> ")" => ast::Pat::Cons(x, xs),
@@ -81,6 +88,15 @@ Pat: ast::Pat = {
     "(" ")" => ast::Pat::Unit,
     "(" <SepsOne<Bind, ",">> ")" => ast::Pat::Tpl(<>),
     "(" <ctr: Ident> <fields: Bind+> ")" => ast::Pat::Ctr(ctr, fields),
+}
+
+AltPat: ast::Pat = {
+    Bind => ast::Pat::Var(<>),
+    <x: Bind> ":" <xs: Bind> => ast::Pat::Cons(x, xs),
+    "[" "]" => ast::Pat::Nil,
+    "(" ")" => ast::Pat::Unit,
+    "(" <SepsOne<Bind, ",">> ")" => ast::Pat::Tpl(<>),
+    <ctr: Ident> <fields: Bind+> => ast::Pat::Ctr(ctr, fields),
 }
 
 pub Program: () = {
@@ -120,65 +136,70 @@ FuncDecl: ast::FuncDecl = {
     "(" <name: Operator> ")" <args: Pat*> "=" <body: Expr> ";" => ast::FuncDecl(name, args, body),
 }
 
-Expr: ast::Expr = {
+Expr: Expr = {
     ExprOps,
     ExprLam,
     ExprOpsLam,
-    "let" <binds: Seps<LetBind, ",">> "in" <body: Expr> => ast::Expr::Let(binds, body.into()),
-    "if" <cond: Expr> "then" <then: Expr> "else" <els: Expr> => ast::Expr::If(cond.into(), then.into(), els.into()),
+    <l: @L> "let" <binds: Seps<LetBind, ",">> "in" <body: Expr> <r: @R> => Expr::new(Exprt::Let(binds, body.into()), loc(file, l, r)),
+    <l: @L> "if" <cond: Expr> "then" <then: Expr> "else" <els: Expr> <r: @R> => Expr::new(Exprt::If(cond.into(), then.into(), els.into()), loc(file, l, r)),
+    <l: @L> "match" <scrut: Expr> "{" <alts: SepsMaybe<Alt, ",">> "}" <r: @R> => Expr::new(Exprt::Match(scrut.into(), alts), loc(file, l, r)),
 }
 
-LetBind: (ast::Pat, ast::Expr) = {
+Alt: (ast::Pat, Expr) = {
+    <pat: AltPat> "->" <alt: Expr> => (pat, alt),
+}
+
+LetBind: (ast::Pat, Expr) = {
     <pat: Pat> "=" <bind: Expr> => (pat, bind),
 }
 
-ExprOpsLam: ast::Expr = {
-    <left: ExprOps> <op: Operator> <right: ExprLam> => left.op(op, right),
+ExprOpsLam: Expr = {
+    <left: ExprOps> <l: @L> <op: Operator> <r: @R> <right: ExprLam> => left.op(op, loc(file, l, r), right),
 }
 
-ExprLam: ast::Expr = {
-    "\\" <args: Pat+> "->" <body: Expr> => ast::Expr::Lam(args, body.into()),
+ExprLam: Expr = {
+    <l: @L> "\\" <args: Pat+> "->" <body: Expr> <r: @R> => Expr::new(Exprt::Lam(args, body.into()), loc(file, l, r)),
 }
 
-ExprOps: ast::Expr = {
+ExprOps: Expr = {
     ExprInfix,
-    <left: ExprOps> <op: Operator> <right: ExprInfix> => left.op(op, right),
+    <left: ExprOps> <l: @L> <op: Operator> <r: @R> <right: ExprInfix> => left.op(op, loc(file, l, r), right),
 }
 
-ExprInfix: ast::Expr = {
+ExprInfix: Expr = {
     ExprApp,
-    <left: ExprApp> <fun: Infix> <right: ExprApp> =>
-        ast::Expr::Var(fun).app(left).app(right),
+    <left: ExprApp> <l: @L> <fun: Infix> <r: @R> <right: ExprApp> =>
+        Expr::new(Exprt::Var(fun), loc(file, l, r)).app(left).app(right),
 }
 
-ExprApp: ast::Expr = {
+ExprApp: Expr = {
     ExprAtom,
     <fun: ExprApp> <arg: ExprAtom> => fun.app(arg),
 }
 
-ExprAtom: ast::Expr = {
-    <x: Ident> => ast::Expr::Var(x),
-    <i: Int> => ast::Expr::Int(i),
-    <f: Float> => ast::Expr::Float(f),
-    <c: Char> => ast::Expr::Char(c),
-    "true" => ast::Expr::True,
-    "false" => ast::Expr::False,
-    "error" => ast::Expr::Error,
-    "#world" => ast::Expr::World,
-    "(" ")" => ast::Expr::Unit,
-    "[" "]" => ast::Expr::Nil,
-    "(" <xs: SepsOne<Expr, ",">> ")" => ast::Expr::Tpl(xs),
-    "(" <op: Operator> ")" => ast::Expr::Var(op),
+ExprAtom: Expr = {
+    <l: @L> <x: Ident> <r: @R> => Expr::new(Exprt::Var(x), loc(file, l, r)),
+    <l: @L> <i: Int> <r: @R> => Expr::new(Exprt::Int(i), loc(file, l, r)),
+    <l: @L> <f: Float> <r: @R> => Expr::new(Exprt::Float(f), loc(file, l, r)),
+    <l: @L> <c: Char> <r: @R> => Expr::new(Exprt::Char(c), loc(file, l, r)),
+    <l: @L> "true" <r: @R> => Expr::new(Exprt::True, loc(file, l, r)),
+    <l: @L> "false" <r: @R> => Expr::new(Exprt::False, loc(file, l, r)),
+    <l: @L> "error" <r: @R> => Expr::new(Exprt::Error, loc(file, l, r)),
+    <l: @L> "#world" <r: @R> => Expr::new(Exprt::World, loc(file, l, r)),
+    <l: @L> "(" ")" <r: @R> => Expr::new(Exprt::Unit, loc(file, l, r)),
+    <l: @L> "[" "]" <r: @R> => Expr::new(Exprt::Nil, loc(file, l, r)),
+    <l: @L> "(" <xs: SepsOne<Expr, ",">> ")" <r: @R> => Expr::new(Exprt::Tpl(xs), loc(file, l, r)),
+    <l: @L> "(" <op: Operator> ")" <r: @R> => Expr::new(Exprt::Var(op), loc(file, l, r)),
     "(" <Expr> ")",
     ListLit,
 }
 
-ListLit: ast::Expr = {
-    "[" <exprs: Seps<Expr, ",">> "]" => {
-        let mut exprs = exprs.into_iter().chain(std::iter::once(ast::Expr::Nil));
+ListLit: Expr = {
+    <l: @L> "[" <exprs: Seps<Expr, ",">> <l2: @L> "]" <r: @R> => {
+        let mut exprs = exprs.into_iter().chain(std::iter::once(Expr::new(Exprt::Nil, loc(file, l2, r))));
         let first = exprs.next().unwrap();
-        let rest = exprs.map(|e| (":".into(), e)).collect();
-        ast::Expr::Ops(first.into(), rest)
+        let rest = exprs.map(|e| (":".into(), e.loc, e)).collect();
+        Expr::new(Exprt::Ops(first.into(), rest), loc(file, l, r))
     }
 }
 
