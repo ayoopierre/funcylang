@@ -21,13 +21,13 @@ struct Expectation {
   TODO: Add template specialized factory for
   JSON parsing with appropriate assertions. We
   should not dynamic_cast since this is slow. However
-  we can return appropriate type into ExprPtr if needed
+  we can return appropriate type into Ptr<Expr> if needed
   to strip type.
 */
 static const struct Expectation noExpectation = {
     [](const json::Object &) { return true; }, ""};
 
-static ExprPtr parseExpr(const json::Value &v, json::Path p,
+static Ptr<Expr> parseExpr(const json::Value &v, json::Path p,
                          const Expectation &expect) {
   const json::Object *o = v.getAsObject();
   if (!o) {
@@ -72,7 +72,7 @@ llvm::Expected<Program> parseProgram(llvm::StringRef json,
         fileName.data());
 
   std::vector<FuncDefExpr> funcs{};
-  std::vector<ExprPtr> cafs{};
+  std::vector<Ptr<Expr>> cafs{};
 
   if (json_funcs) {
     for (const auto &v : *json_funcs) {

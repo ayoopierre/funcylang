@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "funcy/utils.hpp"
+
 namespace funcy::hir {
 
 using LocId = std::uint64_t;
@@ -40,33 +42,32 @@ private:
   SrcLoc srcLoc;
 };
 
-using ExprPtr = std::unique_ptr<Expr>;
-
 class FuncDefExpr : public Expr {
 public:
-  FuncDefExpr(std::string name, std::vector<Binding> args, ExprPtr&& body):
-    _name(name), _args(args), _body(std::move(body)) {}; 
+  FuncDefExpr(std::string name, std::vector<Binding> args, Ptr<Expr> &&body)
+      : _name(name), _args(args), _body(std::move(body)) {}
 
   inline const std::string &getName(void) { return _name; }
   inline const std::vector<Binding> &getArgs(void) { return _args; }
-  inline const ExprPtr &getBody(void) { return _body; }
+  inline const Ptr<Expr> &getBody(void) { return _body; }
 
 private:
   std::string _name;
   std::vector<Binding> _args;
-  ExprPtr _body;
+  Ptr<Expr> _body;
 };
-
-using FuncDefExprPtr = std::unique_ptr<FuncDefExpr>;
 
 class CafDefExpr : public Expr {
 public:
+  CafDefExpr(std::string name, Ptr<Expr> &&body)
+      : _name(name), _body(std::move(body)) {}
+
   inline const std::string &getName(void) { return _name; }
-  inline const std::vector<ExprPtr> &getBody(void) { return _body; }
+  inline const Ptr<Expr> &getBody(void) { return _body; }
 
 private:
   std::string _name;
-  std::vector<ExprPtr> _body;
+  Ptr<Expr> _body;
 };
 
 class FuncRefExpr : public Expr {
@@ -104,11 +105,11 @@ private:
 class AppExpr : public Expr {
 public:
   inline const FuncRefExpr &getFunc(void) { return _func; }
-  inline const std::vector<ExprPtr> &getArgs(void) { return _args; }
+  inline const std::vector<Ptr<Expr>> &getArgs(void) { return _args; }
 
 private:
   FuncRefExpr _func;
-  std::vector<ExprPtr> _args;
+  std::vector<Ptr<Expr>> _args;
 };
 
 /*
@@ -121,26 +122,26 @@ class LetExpr : public Expr {
 public:
   inline const Usage &getUsage(void) { return _usage; }
   inline const LocRefExpr &getLocRegExpr(void) { return _loc; }
-  inline const ExprPtr &getBindExpr(void) { return _bind; }
-  inline const ExprPtr &getBody(void) { return _body; }
+  inline const Ptr<Expr> &getBindExpr(void) { return _bind; }
+  inline const Ptr<Expr> &getBody(void) { return _body; }
 
 private:
   LocRefExpr _loc;
   Usage _usage;
-  ExprPtr _bind;
-  ExprPtr _body;
+  Ptr<Expr> _bind;
+  Ptr<Expr> _body;
 };
 
 class IfExpr : public Expr {
 public:
-  inline const ExprPtr &getCond(void) { return _cond; }
-  inline const ExprPtr &getThen(void) { return _then; }
-  inline const ExprPtr &getElse(void) { return _else; }
+  inline const Ptr<Expr> &getCond(void) { return _cond; }
+  inline const Ptr<Expr> &getThen(void) { return _then; }
+  inline const Ptr<Expr> &getElse(void) { return _else; }
 
 private:
-  ExprPtr _cond;
-  ExprPtr _then;
-  ExprPtr _else;
+  Ptr<Expr> _cond;
+  Ptr<Expr> _then;
+  Ptr<Expr> _else;
 };
 
 class MatchExpr : public Expr {
@@ -148,10 +149,10 @@ public:
   struct Alt {
     std::string _tag;
     std::vector<Binding> _bindings;
-    ExprPtr _body;
+    Ptr<Expr> _body;
   };
 
-  inline const ExprPtr &getScrutinee(void) { return _scrutinee; }
+  inline const Ptr<Expr> &getScrutinee(void) { return _scrutinee; }
   inline const std::vector<Alt> &getAlts(void) { return _alts; }
 
 private:
@@ -159,7 +160,7 @@ private:
   Type checker shall enforce that this expression will return pack
   expression. Maybe good idea for expression class for this?
    */
-  ExprPtr _scrutinee;
+  Ptr<Expr> _scrutinee;
   std::vector<Alt> _alts;
 };
 
