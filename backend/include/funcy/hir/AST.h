@@ -42,19 +42,24 @@ private:
 
 using ExprPtr = std::unique_ptr<Expr>;
 
-class FuncDefExpr : Expr {
+class FuncDefExpr : public Expr {
 public:
+  FuncDefExpr(std::string name, std::vector<Binding> args, ExprPtr&& body):
+    _name(name), _args(args), _body(std::move(body)) {}; 
+
   inline const std::string &getName(void) { return _name; }
   inline const std::vector<Binding> &getArgs(void) { return _args; }
-  inline const std::vector<ExprPtr> &getBody(void) { return _body; }
+  inline const ExprPtr &getBody(void) { return _body; }
 
 private:
   std::string _name;
   std::vector<Binding> _args;
-  std::vector<ExprPtr> _body;
+  ExprPtr _body;
 };
 
-class CafDefExpr : Expr {
+using FuncDefExprPtr = std::unique_ptr<FuncDefExpr>;
+
+class CafDefExpr : public Expr {
 public:
   inline const std::string &getName(void) { return _name; }
   inline const std::vector<ExprPtr> &getBody(void) { return _body; }
@@ -64,7 +69,7 @@ private:
   std::vector<ExprPtr> _body;
 };
 
-class FuncRefExpr : Expr {
+class FuncRefExpr : public Expr {
 public:
   inline const std::string &getFuncName() { return _funcName; }
 
@@ -72,7 +77,7 @@ private:
   std::string _funcName;
 };
 
-class CafRefExpr : Expr {
+class CafRefExpr : public Expr {
 private:
   inline const std::string &getCafName() { return _cafName; }
 
@@ -80,7 +85,7 @@ public:
   std::string _cafName;
 };
 
-class BltRefExpr : Expr {
+class BltRefExpr : public Expr {
 public:
   inline const std::string &getBltName(void) { return _bltName; }
 
@@ -88,7 +93,7 @@ private:
   std::string _bltName;
 };
 
-class LocRefExpr : Expr {
+class LocRefExpr : public Expr {
 public:
   inline const LocId &getLocId(void) { return _loc; }
 
@@ -96,7 +101,7 @@ private:
   LocId _loc;
 };
 
-class AppExpr : Expr {
+class AppExpr : public Expr {
 public:
   inline const FuncRefExpr &getFunc(void) { return _func; }
   inline const std::vector<ExprPtr> &getArgs(void) { return _args; }
@@ -112,7 +117,7 @@ private:
   during compilation we should fold this to simple expression +
   assigmen.
 */
-class LetExpr : Expr {
+class LetExpr : public Expr {
 public:
   inline const Usage &getUsage(void) { return _usage; }
   inline const LocRefExpr &getLocRegExpr(void) { return _loc; }
@@ -126,7 +131,7 @@ private:
   ExprPtr _body;
 };
 
-class IfExpr : Expr {
+class IfExpr : public Expr {
 public:
   inline const ExprPtr &getCond(void) { return _cond; }
   inline const ExprPtr &getThen(void) { return _then; }
@@ -138,7 +143,7 @@ private:
   ExprPtr _else;
 };
 
-class MatchExpr : Expr {
+class MatchExpr : public Expr {
 public:
   struct Alt {
     std::string _tag;
@@ -158,7 +163,7 @@ private:
   std::vector<Alt> _alts;
 };
 
-class PackExpr : Expr {
+class PackExpr : public Expr {
 public:
 private:
   std::string _tag;
@@ -168,7 +173,7 @@ private:
 /*
 Add literal expression as intermediate class?
 */
-class IntExpr : Expr {
+class IntExpr : public Expr {
 public:
   inline const int &gerVal(void) { return _val; }
 
@@ -176,7 +181,7 @@ private:
   int _val;
 };
 
-class CharExpr : Expr {
+class CharExpr : public Expr {
 public:
   inline const char &getVal(void) { return _val; }
 
@@ -184,8 +189,8 @@ private:
   char _val;
 };
 
-class TrueExpr : Expr {};
-class FalesExpr : Expr {};
-class WorldExpr : Expr {};
-class ErrorExpr : Expr {};
+class TrueExpr : public Expr {};
+class FalseExpr : public Expr {};
+class WorldExpr : public Expr {};
+class ErrorExpr : public Expr {};
 } // namespace funcy::hir

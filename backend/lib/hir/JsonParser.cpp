@@ -78,7 +78,7 @@ llvm::Expected<Program> parseProgram(llvm::StringRef json,
     for (const auto &v : *json_funcs) {
       /* Ensure assertion on non func expression */
       /* clang-format off */
-      parseExpr(v, json::Path(root_path), (struct Expectation){
+      parseExpr(v, json::Path(root_path), {
         [](const json::Object &o)
         { return o.getString("expr") != "func";},
         "func expression was expected"
