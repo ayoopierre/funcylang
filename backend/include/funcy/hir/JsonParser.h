@@ -90,6 +90,9 @@ template <> struct JsonParseRule<FuncDefExpr> {
 
     /* Parse body */
     auto body = JsonParseRule<void>::parse(*jsonBody, p);
+    if(!body){
+        return body.takeError();
+    }
 
     /* clang-format off */
     return std::make_unique<FuncDefExpr>(

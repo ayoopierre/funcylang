@@ -17,7 +17,7 @@ struct Expectation {
   std::string failure_msg;
 };
 
-/* 
+/*
   TODO: Add template specialized factory for
   JSON parsing with appropriate assertions. We
   should not dynamic_cast since this is slow. However
@@ -28,7 +28,7 @@ static const struct Expectation noExpectation = {
     [](const json::Object &) { return true; }, ""};
 
 static Ptr<Expr> parseExpr(const json::Value &v, json::Path p,
-                         const Expectation &expect) {
+                           const Expectation &expect) {
   const json::Object *o = v.getAsObject();
   if (!o) {
     p.report("expected expression");
@@ -57,6 +57,7 @@ llvm::Expected<Program> parseProgram(llvm::StringRef json,
     return parsed.takeError();
 
   json::Path::Root root_path(fileName);
+  json::Path path(root_path);
 
   const json::Object *root = parsed->getAsObject();
   if (!root)
@@ -71,19 +72,19 @@ llvm::Expected<Program> parseProgram(llvm::StringRef json,
         "Error in file %s: Program has to contain either functions or cafs\n",
         fileName.data());
 
-  std::vector<FuncDefExpr> funcs{};
-  std::vector<Ptr<Expr>> cafs{};
+  std::vector<Ptr<FuncDefExpr>> funcs{};
+  std::vector<Ptr<CafDefExpr>> cafs{};
 
   if (json_funcs) {
     for (const auto &v : *json_funcs) {
-      /* Ensure assertion on non func expression */
-      /* clang-format off */
-      parseExpr(v, json::Path(root_path), {
-        [](const json::Object &o)
-        { return o.getString("expr") != "func";},
-        "func expression was expected"
-      });
-      /* clang-format off */
+      const json::Object *o = v.getAsObject();
+
+      auto func = JsonParseRule<FuncDefExpr>::parse(*o, path.field("funcs"));
+
+      if (!func)
+        return func.takeError();
+
+      funcs.emplace_back(func->release());
     }
   }
 
@@ -94,6 +95,6 @@ llvm::Expected<Program> parseProgram(llvm::StringRef json,
     }
   }
 
-  return Program{std::move(funcs), {}};
+  return Program{std::move(funcs), {}, std::move(cafs), {}};
 }
 } // namespace funcy::hir
