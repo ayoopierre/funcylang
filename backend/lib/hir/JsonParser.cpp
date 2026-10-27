@@ -17,6 +17,13 @@ struct Expectation {
   std::string failure_msg;
 };
 
+/* 
+  TODO: Add template specialized factory for
+  JSON parsing with appropriate assertions. We
+  should not dynamic_cast since this is slow. However
+  we can return appropriate type into ExprPtr if needed
+  to strip type.
+*/
 static const struct Expectation noExpectation = {
     [](const json::Object &) { return true; }, ""};
 
@@ -64,7 +71,7 @@ llvm::Expected<Program> parseProgram(llvm::StringRef json,
         "Error in file %s: Program has to contain either functions or cafs\n",
         fileName.data());
 
-  std::vector<FuncExpr> funcs{};
+  std::vector<FuncDefExpr> funcs{};
   std::vector<ExprPtr> cafs{};
 
   if (json_funcs) {
