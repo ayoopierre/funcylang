@@ -7,7 +7,10 @@
 
 namespace funcy::hir {
 struct Program {
-  std::vector<FuncDefExpr> funcs;
+  std::vector<Ptr<FuncDefExpr>> funcs;
   llvm::StringMap<const FuncDefExpr *> funcByName;
+
+  std::vector<Ptr<CafDefExpr>> cafs;
+  llvm::StringMap<const CafDefExpr *> cafByName;
 };
 } // namespace funcy::hir

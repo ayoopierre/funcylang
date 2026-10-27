@@ -18,6 +18,9 @@ int main(int argc, char **argv) {
   llvm::StringRef json(buffer->get()->getBuffer());
   auto program = funcy::hir::parseProgram(json, argv[1]);
 
+  if(!program){
+    llvm::errs() << llvm::toString(program.takeError()) << '\n';
+  }
   std::printf("Program parsed...\n");
 
   return 0;
