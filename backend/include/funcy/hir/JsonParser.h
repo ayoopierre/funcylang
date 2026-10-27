@@ -21,8 +21,45 @@ bool fromJSON(const llvm::json::Value &v, Binding &u, llvm::json::Path p);
 */
 template <typename T> struct JsonParseRule {};
 
+/* 
+    Generic Expr parser, disptach table at the bottom. The
+    idea is we enter Expr represented as a JSON object, and
+    check for expression type in runtime via "expr" field. We
+    have simple wrapper that will dispatch to the template specialized
+    version.
+*/
+template <> struct JsonParseRule<void> {
+  using GenericParseCallable = std::function<llvm::Expected<Ptr<Expr>>(
+      const llvm::json::Object &, llvm::json::Path)>;
+
+  using IteratorType =
+      std::unordered_map<std::string, GenericParseCallable>::const_iterator;
+
+  /* Dispatch map */
+  static const std::unordered_map<std::string, GenericParseCallable>
+      dispatchMap;
+
+  static llvm::Expected<Ptr<Expr>> parse(const llvm::json::Object &o,
+                                       llvm::json::Path p) {
+    auto expr = o.getString("expr");
+    if (!expr) {
+      p.report("Expression should have expr specifier");
+      return llvm::createStringError("Expression with no expr specifier");
+    }
+
+    IteratorType it = dispatchMap.find(expr->str());
+
+    if ((dispatchMap.end()) == it) {
+      p.report("Unrecognised expr type");
+      return llvm::createStringError("Unrecognised expression type");
+    }
+
+    return (it->second)(o, p);
+  }
+};
+
 template <> struct JsonParseRule<FuncDefExpr> {
-  static llvm::Expected<FuncDefExprPtr> parse(const llvm::json::Object &o,
+  static llvm::Expected<Ptr<FuncDefExpr>> parse(const llvm::json::Object &o,
                                               llvm::json::Path p) {
     auto name = o.getString("name");
     if (!name) {
@@ -43,20 +80,44 @@ template <> struct JsonParseRule<FuncDefExpr> {
       return llvm::createStringError("Function definition should provide body");
     }
 
+    /* Parse arg list */
     std::vector<Binding> args;
-    ExprPtr body;
+    for (const auto &arg : *argsArray) {
+      const llvm::json::Object *argObject = arg.getAsObject();
+      (void)argObject;
+      /* TODO: How exactly to we provide argument binding in hir  */
+    }
 
-    return std::make_unique<FuncDefExpr>(name->str(), std::move(args),
-                                         std::move(body));
+    /* Parse body */
+    auto body = JsonParseRule<void>::parse(*jsonBody, p);
+
+    /* clang-format off */
+    return std::make_unique<FuncDefExpr>(
+        name->str(), 
+        std::move(args),
+        std::move(*body)
+    );
+    /* clang-format on */
   }
 };
 
 template <> struct JsonParseRule<CafDefExpr> {
-  static llvm::Expected<CafDefExpr> parse(const llvm::json::Value &v,
-                                          llvm::json::Path p) {
-    (void)v;
-    (void)p;
-    return llvm::createStringError("Faield");
+  static llvm::Expected<Ptr<CafDefExpr>> parse(const llvm::json::Object &o,
+                                             llvm::json::Path p) {
+    auto name = o.getString("name");
+    if (!name) {
+      p.report("CAF expression should have name");
+      return llvm::createStringError("CAF expression should have name");
+    }
+
+    const llvm::json::Object *jsonBody = o.getObject("body");
+    if (!jsonBody) {
+      p.report("CAF expression should have a body");
+      return llvm::createStringError("CAF expression should have body");
+    }
+
+    auto body = JsonParseRule<void>::parse(*jsonBody, p);
+    return std::make_unique<CafDefExpr>(name->str(), std::move(*body));
   }
 };
 
@@ -195,38 +256,6 @@ template <> struct JsonParseRule<ErrorExpr> {
   }
 };
 
-/* Generic parser rule type */
-template <> struct JsonParseRule<void> {
-  /* Generic parser callable */
-  using GenericParseCallable = std::function<llvm::Expected<ExprPtr>(
-      const llvm::json::Object &, llvm::json::Path)>;
-  using IteratorType =
-      std::unordered_map<std::string, GenericParseCallable>::const_iterator;
-
-  /* Dispatch map */
-  static const std::unordered_map<std::string, GenericParseCallable>
-      dispatchMap;
-
-  static llvm::Expected<ExprPtr> parse(const llvm::json::Object &o,
-                                       llvm::json::Path p) {
-    auto expr = o.getString("expr");
-    if (!expr) {
-      p.report("Expression should have expr specifier");
-      return llvm::createStringError("Expression with no expr specifier");
-    }
-
-    IteratorType it = dispatchMap.find(expr->str());
-
-    if ((dispatchMap.end()) == it) {
-      p.report("Unrecognised expr type");
-      return llvm::createStringError("Unrecognised expression type");
-    }
-
-    GenericParseCallable callable = it->second;
-    return callable(o, p);
-  }
-};
-
 /* clang-format off */
 inline const std::unordered_map<
     std::string,
@@ -234,7 +263,7 @@ inline const std::unordered_map<
 >JsonParseRule<void>::dispatchMap = 
 {
 {
-        "func", 
+        "func",
         [](const llvm::json::Object &o, llvm::json::Path p) 
        {
            auto funcDefPtr = JsonParseRule<FuncDefExpr>::parse(o, p);
