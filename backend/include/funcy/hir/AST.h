@@ -107,11 +107,13 @@ private:
 
 class AppExpr : public Expr {
 public:
-  inline const FuncRefExpr &getFunc(void) { return _func; }
+  AppExpr(Ptr<Expr> &&func, std::vector<Ptr<Expr>> &&args)
+      : _func(std::move(func)), _args(std::move(args)) {}
+  inline const Ptr<Expr> &getFunc(void) { return _func; }
   inline const std::vector<Ptr<Expr>> &getArgs(void) { return _args; }
 
 private:
-  FuncRefExpr _func;
+  Ptr<Expr> _func;
   std::vector<Ptr<Expr>> _args;
 };
 
@@ -122,13 +124,16 @@ private:
 */
 class LetExpr : public Expr {
 public:
+  LetExpr(Ptr<LocRefExpr> &&loc, Ptr<Expr> &&bind, Ptr<Expr> &&body)
+      : _loc(std::move(loc)), _bind(std::move(bind)), _body(std::move(body)) {}
+
   inline const Usage &getUsage(void) { return _usage; }
-  inline const LocRefExpr &getLocRegExpr(void) { return _loc; }
+  inline const Ptr<LocRefExpr> &getLocRegExpr(void) { return _loc; }
   inline const Ptr<Expr> &getBindExpr(void) { return _bind; }
   inline const Ptr<Expr> &getBody(void) { return _body; }
 
 private:
-  LocRefExpr _loc;
+  Ptr<LocRefExpr> _loc;
   Usage _usage;
   Ptr<Expr> _bind;
   Ptr<Expr> _body;

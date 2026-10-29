@@ -64,7 +64,11 @@ template <> struct JsonParseRule<void> {
     return (it->second)(o, p);
   }
 };
-
+/*
+  TODO: According to hir spec function definition and CAF
+  definition is not actually a expression. Should probably
+  change this.
+*/
 template <> struct JsonParseRule<FuncDefExpr> {
   static llvm::Expected<Ptr<FuncDefExpr>> parse(const llvm::json::Object &o,
                                                 llvm::json::Path p) {
@@ -220,20 +224,77 @@ template <> struct JsonParseRule<LocRefExpr> {
 };
 
 template <> struct JsonParseRule<AppExpr> {
-  static llvm::Expected<AppExpr> parse(const llvm::json::Value &v,
-                                       llvm::json::Path p) {
-    (void)v;
-    (void)p;
-    return llvm::createStringError("Faield");
+  static llvm::Expected<Ptr<AppExpr>> parse(const llvm::json::Object &o,
+                                            llvm::json::Path p) {
+    auto expr = o.getString("expr");
+    if (!expr)
+      return llvm::createStringError(
+          "App refrence expression should have expr");
+
+    if (expr != "app")
+      return llvm::createStringError("Not a app refrence");
+
+    const llvm::json::Object *func = o.getObject("func");
+    if (!func)
+      return llvm::createStringError(
+          "Application expression should have func field");
+
+    auto funcExpr = JsonParseRule<void>::parse(*func, p.field("func"));
+    if (!funcExpr)
+      return llvm::createStringError("Failed to parse func in app expr");
+
+    const llvm::json::Array *argsJson = o.getArray("args");
+    std::vector<Ptr<Expr>> args;
+    for (const auto &arg : *argsJson) {
+      auto argExpr =
+          JsonParseRule<void>::parse(*arg.getAsObject(), p.field("args[]"));
+
+      if (!argExpr)
+        return llvm::createStringError("Failed to parse arg in app expr");
+
+      args.emplace_back(argExpr->release());
+    }
+
+    return std::make_unique<AppExpr>(std::unique_ptr<Expr>(funcExpr->release()),
+                                     std::move(args));
   }
 };
 
 template <> struct JsonParseRule<LetExpr> {
-  static llvm::Expected<LetExpr> parse(const llvm::json::Value &v,
-                                       llvm::json::Path p) {
-    (void)v;
-    (void)p;
-    return llvm::createStringError("Faield");
+  static llvm::Expected<Ptr<LetExpr>> parse(const llvm::json::Object &o,
+                                            llvm::json::Path p) {
+    auto expr = o.getString("expr");
+    if (!expr || expr != "let")
+      return llvm::createStringError("Not let expr where let expected");
+
+    /* Parse loc */
+    const llvm::json::Object *locJson = o.getObject("loc");
+    if (!locJson)
+      return llvm::createStringError("Let expr with no loc");
+    auto loc = JsonParseRule<LocRefExpr>::parse(*locJson, p.field("loc"));
+    if (!loc)
+      return llvm::createStringError("Failed to parse loc");
+
+    /* Parse bind */
+    const llvm::json::Object *bindJson = o.getObject("bind");
+    if (!bindJson)
+      return llvm::createStringError("Let expr with no bind");
+    auto bind = JsonParseRule<void>::parse(*bindJson, p.field("bind"));
+    if (!bind)
+      return llvm::createStringError("Failed to parse bind");
+
+    /* Parse body */
+    const llvm::json::Object *bodyJson = o.getObject("body");
+    if (!bodyJson)
+      return llvm::createStringError("Let expr with no body");
+    auto body = JsonParseRule<void>::parse(*bodyJson, p.field("bind"));
+    if (!bind)
+      return llvm::createStringError("Failed to parse body");
+
+    return std::make_unique<LetExpr>(
+        std::unique_ptr<LocRefExpr>(loc->release()),
+        std::unique_ptr<Expr>(bind->release()),
+        std::unique_ptr<Expr>(body->release()));
   }
 };
 
