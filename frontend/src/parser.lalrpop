@@ -35,9 +35,19 @@ Bind: String = {
     IDENT => <>.into(),
     "_" => <>.into(),
 }
-Int: i32 = INT => i32::from_str(<>).unwrap();
-Num: u32 = INT => u32::from_str(<>).unwrap();
-Float: f64 = FLOAT => f64::from_str(<>).unwrap();
+
+Int: i32 = <l: @L> <s: INT> <r: @R> =>? {
+    i32::from_str(s).map_err(|_| ParseError::User { error: CompileError::Literal(loc(file, l, r), "int") })
+};
+
+Num: u32 = <l: @L> <s: INT> <r: @R> =>? {
+    u32::from_str(s).map_err(|_| ParseError::User { error: CompileError::Literal(loc(file, l, r), "num") })
+};
+
+Float: f64 = <l: @L> <s: FLOAT> <r: @R> =>? {
+    f64::from_str(s).map_err(|_| ParseError::User { error: CompileError::Literal(loc(file, l, r), "float") })
+};
+
 Operator: String = {
     OPERATOR => <>.into(),
     ":" => <>.into(),
@@ -82,21 +92,21 @@ SepsMaybe<T, S>: Vec<T> = {
 }
 
 Pat: ast::Pat = {
-    Bind => ast::Pat::Var(<>),
-    "(" <x: Bind> ":" <xs: Bind> ")" => ast::Pat::Cons(x, xs),
-    "[" "]" => ast::Pat::Nil,
-    "(" ")" => ast::Pat::Unit,
-    "(" <SepsOne<Bind, ",">> ")" => ast::Pat::Tpl(<>),
-    "(" <ctr: Ident> <fields: Bind+> ")" => ast::Pat::Ctr(ctr, fields),
+    <l: @L> <name: Bind> <r: @R> => ast::Pat::new(ast::Patt::Var(name), loc(file, l, r)),
+    <l: @L> "(" <x: Bind> ":" <xs: Bind> ")" <r: @R> => ast::Pat::new(ast::Patt::Cons(x, xs), loc(file, l, r)),
+    <l: @L> "[" "]" <r: @R> => ast::Pat::new(ast::Patt::Nil, loc(file, l, r)),
+    <l: @L> "(" ")" <r: @R> => ast::Pat::new(ast::Patt::Unit, loc(file, l, r)),
+    <l: @L> "(" <fields: SepsOne<Bind, ",">> ")" <r: @R> => ast::Pat::new(ast::Patt::Tpl(fields), loc(file, l, r)),
+    <l: @L> "(" <ctr: Ident> <fields: Bind+> ")" <r: @R> => ast::Pat::new(ast::Patt::Ctr(ctr, fields), loc(file, l, r)),
 }
 
 AltPat: ast::Pat = {
-    Bind => ast::Pat::Var(<>),
-    <x: Bind> ":" <xs: Bind> => ast::Pat::Cons(x, xs),
-    "[" "]" => ast::Pat::Nil,
-    "(" ")" => ast::Pat::Unit,
-    "(" <SepsOne<Bind, ",">> ")" => ast::Pat::Tpl(<>),
-    <ctr: Ident> <fields: Bind+> => ast::Pat::Ctr(ctr, fields),
+    <l: @L> <name: Bind> <r: @R> => ast::Pat::new(ast::Patt::Var(name), loc(file, l, r)),
+    <l: @L> <x: Bind> ":" <xs: Bind> <r: @R> => ast::Pat::new(ast::Patt::Cons(x, xs), loc(file, l, r)),
+    <l: @L> "[" "]" <r: @R> => ast::Pat::new(ast::Patt::Nil, loc(file, l, r)),
+    <l: @L> "(" ")" <r: @R> => ast::Pat::new(ast::Patt::Unit, loc(file, l, r)),
+    <l: @L> "(" <fields: SepsOne<Bind, ",">> ")" <r: @R> => ast::Pat::new(ast::Patt::Tpl(fields), loc(file, l, r)),
+    <l: @L> <ctr: Ident> <fields: Bind+> <r: @R> => ast::Pat::new(ast::Patt::Ctr(ctr, fields), loc(file, l, r)),
 }
 
 pub Program: () = {
@@ -112,6 +122,8 @@ Decl: () = {
     TypeDecl => prog.typedecls.push(<>),
     FixtDecl => prog.fixtdecls.push(<>),
     AliasDecl => prog.aliasdecls.push(<>),
+    ClassDecl => prog.classdecls.push(<>),
+    InstDecl => prog.instdecls.push(<>),
 }
 
 Import: () = {
@@ -219,40 +231,65 @@ AliasDecl: ast::AliasDecl = {
     "type" <name: Ident> <params: Ident*> "=" <typ: Type> ";" => ast::AliasDecl(name, params, typ),
 }
 
+ClassDecl: ast::ClassDecl = {
+    "class" <name: Ident> <typ: Ident> "{" <decls: MethodDecl*> "}" => ast::ClassDecl(vec![], name, typ, decls),
+    "class" "{" <quants: Seps<ClassQuant, ",">> "}" "=>" <name: Ident> <typ: Ident> "{" <decls: MethodDecl*> "}" => ast::ClassDecl(quants, name, typ, decls),
+}
+
+InstDecl: ast::InstDecl = {
+    "inst" <cls: Ident> <typ: TypeAtom> "{" <decls: FuncDecl*> "}" => ast::InstDecl(vec![], cls, typ, decls),
+    "inst" "{" <quants: Seps<ClassQuant, ",">> "}" "=>" <cls: Ident> <typ: TypeAtom> "{" <decls: FuncDecl*> "}" => ast::InstDecl(quants, cls, typ, decls),
+}
+
+MethodDecl: ast::MethodDecl = {
+    <name: Ident> "::" <typ: Type> ";" => ast::MethodDecl(name, typ),
+    "(" <name: Operator> ")" "::" <typ: Type> ";" => ast::MethodDecl(name, typ),
+}
+
 TypeDecl: ast::TypeDecl = {
-    <name: Ident> "::" <typ: Type> ";" => ast::TypeDecl(name, typ),
-    "(" <name: Operator> ")" "::" <typ: Type> ";" => ast::TypeDecl(name, typ),
+    <name: Ident> "::" <typ: PolyType> ";" => ast::TypeDecl(name, typ),
+    "(" <name: Operator> ")" "::" <typ: PolyType> ";" => ast::TypeDecl(name, typ),
+}
+
+PolyType: ast::PolyType = {
+    <typ: Type> => ast::PolyType(vec![], typ),
+    "{" <quants: Seps<ClassQuant, ",">> "}" "=>" <typ: Type> => ast::PolyType(quants, typ),
+}
+
+ClassQuant: ast::ClassQuant = {
+    <l: @L> <cls: Ident> <typ: Ident> <r: @R> => ast::ClassQuant(cls, typ, loc(file, l, r)),
 }
 
 Type: ast::Type = {
     <TypeApp>,
-    <left: TypeApp> "->" <right: Type> => ast::Type(ast::BaseType::Fun, vec![left, right]),
+    <l: @L> <left: TypeApp> "->" <right: Type> <r: @R> => ast::Type(ast::BaseType::Fun, vec![left, right], loc(file, l, r)),
 }
 
 TypeApp: ast::Type = {
     <TypeAtom>,
     <mut typ: TypeApp> <param: TypeAtom> => {
+        typ.2 += param.2;
         typ.1.push(param);
         typ
     }
 }
 
 TypeAtom: ast::Type = {
-    <Ident> => ast::Type(ast::BaseType::Var(<>), vec![]),
-    "(" "->" ")" => ast::Type(ast::BaseType::Fun, vec![]),
-    "(" <","+> ")" => ast::Type(ast::BaseType::Tuple(<>.len() + 1), vec![]),
-    "[" "]" => ast::Type(ast::BaseType::List, vec![]),
-    "int" => ast::Type(ast::BaseType::Int, vec![]),
-    "float" => ast::Type(ast::BaseType::Float, vec![]),
-    "char" => ast::Type(ast::BaseType::Char, vec![]),
-    "bool" => ast::Type(ast::BaseType::Bool, vec![]),
-    "(" ")" => ast::Type(ast::BaseType::Unit, vec![]),
-    "#world" => ast::Type(ast::BaseType::World, vec![]),
-    "file" => ast::Type(ast::BaseType::File, vec![]),
-    "never" => ast::Type(ast::BaseType::Never, vec![]),
+    <l: @L> <name: Ident> <r: @R> => ast::Type(ast::BaseType::Var(name), vec![], loc(file, l, r)),
+    <l: @L> "(" "->" ")" <r: @R> => ast::Type(ast::BaseType::Fun, vec![], loc(file, l, r)),
+    <l: @L> "(" <commas: ","+> ")" <r: @R> => ast::Type(ast::BaseType::Tuple(commas.len() + 1), vec![], loc(file, l, r)),
+    <l: @L> "[" "]" <r: @R> => ast::Type(ast::BaseType::List, vec![], loc(file, l, r)),
+    <l: @L> "int" <r: @R> => ast::Type(ast::BaseType::Int, vec![], loc(file, l, r)),
+    <l: @L> "float" <r: @R> => ast::Type(ast::BaseType::Float, vec![], loc(file, l, r)),
+    <l: @L> "char" <r: @R> => ast::Type(ast::BaseType::Char, vec![], loc(file, l, r)),
+    <l: @L> "bool" <r: @R> => ast::Type(ast::BaseType::Bool, vec![], loc(file, l, r)),
+    <l: @L> "(" ")" <r: @R> => ast::Type(ast::BaseType::Unit, vec![], loc(file, l, r)),
+    <l: @L> "#world" <r: @R> => ast::Type(ast::BaseType::World, vec![], loc(file, l, r)),
+    <l: @L> "file" <r: @R> => ast::Type(ast::BaseType::File, vec![], loc(file, l, r)),
+    <l: @L> "never" <r: @R> => ast::Type(ast::BaseType::Never, vec![], loc(file, l, r)),
 
-    "[" <Type> "]" => ast::Type(ast::BaseType::List, vec![<>]),
-    "(" <params: SepsOne<Type, ",">> ")" => ast::Type(ast::BaseType::Tuple(params.len()), params),
+    <l: @L> "[" <typ: Type> "]" <r: @R> => ast::Type(ast::BaseType::List, vec![typ], loc(file, l, r)),
+    <l: @L> "(" <params: SepsOne<Type, ",">> ")" <r: @R> => ast::Type(ast::BaseType::Tuple(params.len()), params, loc(file, l, r)),
 
     "(" <Type> ")",
 }
