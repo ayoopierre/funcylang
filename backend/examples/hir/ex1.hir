@@ -3,7 +3,7 @@
         {
             "expr": "func",
             "name": "add",
-            "params": [
+            "args": [
 	            {"loc": 0, "usage": "1"},
 	            {"loc": 1, "usage": 1}
 	        ],

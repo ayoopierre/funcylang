@@ -7,6 +7,13 @@
 #include "funcy/hir/AST.h"
 #include "funcy/hir/Program.h"
 
+/*
+    TODO:
+    1. Make sure that the errors are propagated properly
+    2. Make sure that erronous JSON path is registered properly
+    3. Compress parsing. We share some validation code between cbs.
+*/
+
 namespace funcy::hir {
 
 llvm::Expected<Program> parseProgram(llvm::StringRef json,
@@ -21,12 +28,12 @@ bool fromJSON(const llvm::json::Value &v, Binding &u, llvm::json::Path p);
 */
 template <typename T> struct JsonParseRule {};
 
-/* 
+/*
     Generic Expr parser, disptach table at the bottom. The
     idea is we enter Expr represented as a JSON object, and
     check for expression type in runtime via "expr" field. We
     have simple wrapper that will dispatch to the template specialized
-    version.
+    version and return generic Expr.
 */
 template <> struct JsonParseRule<void> {
   using GenericParseCallable = std::function<llvm::Expected<Ptr<Expr>>(
@@ -40,7 +47,7 @@ template <> struct JsonParseRule<void> {
       dispatchMap;
 
   static llvm::Expected<Ptr<Expr>> parse(const llvm::json::Object &o,
-                                       llvm::json::Path p) {
+                                         llvm::json::Path p) {
     auto expr = o.getString("expr");
     if (!expr) {
       p.report("Expression should have expr specifier");
@@ -60,7 +67,7 @@ template <> struct JsonParseRule<void> {
 
 template <> struct JsonParseRule<FuncDefExpr> {
   static llvm::Expected<Ptr<FuncDefExpr>> parse(const llvm::json::Object &o,
-                                              llvm::json::Path p) {
+                                                llvm::json::Path p) {
     auto name = o.getString("name");
     if (!name) {
       p.report("No function name");
@@ -90,8 +97,8 @@ template <> struct JsonParseRule<FuncDefExpr> {
 
     /* Parse body */
     auto body = JsonParseRule<void>::parse(*jsonBody, p);
-    if(!body){
-        return body.takeError();
+    if (!body) {
+      return body.takeError();
     }
 
     /* clang-format off */
@@ -106,7 +113,7 @@ template <> struct JsonParseRule<FuncDefExpr> {
 
 template <> struct JsonParseRule<CafDefExpr> {
   static llvm::Expected<Ptr<CafDefExpr>> parse(const llvm::json::Object &o,
-                                             llvm::json::Path p) {
+                                               llvm::json::Path p) {
     auto name = o.getString("name");
     if (!name) {
       p.report("CAF expression should have name");
@@ -125,38 +132,90 @@ template <> struct JsonParseRule<CafDefExpr> {
 };
 
 template <> struct JsonParseRule<FuncRefExpr> {
-  static llvm::Expected<FuncRefExpr> parse(const llvm::json::Value &v,
-                                           llvm::json::Path p) {
-    (void)v;
-    (void)p;
-    return llvm::createStringError("Faield");
+  static llvm::Expected<Ptr<FuncRefExpr>> parse(const llvm::json::Object &o,
+                                                llvm::json::Path p) {
+    auto expr = o.getString("expr");
+    if (!expr) {
+      return llvm::createStringError(
+          "Function refrence expression should have expr");
+    }
+
+    if (expr != "func") {
+      return llvm::createStringError("Not a function refrence");
+    }
+
+    auto name = o.getString("name");
+    if (!name) {
+      return llvm::createStringError("Function refrence should name refrence");
+    }
+
+    return std::make_unique<FuncRefExpr>(name->str());
   }
 };
 
 template <> struct JsonParseRule<CafRefExpr> {
-  static llvm::Expected<CafRefExpr> parse(const llvm::json::Value &v,
-                                          llvm::json::Path p) {
-    (void)v;
-    (void)p;
-    return llvm::createStringError("Faield");
+  static llvm::Expected<Ptr<CafRefExpr>> parse(const llvm::json::Object &o,
+                                               llvm::json::Path p) {
+    auto expr = o.getString("expr");
+    if (!expr) {
+      return llvm::createStringError(
+          "Caf refrence expression should have expr");
+    }
+
+    if (expr != "caf") {
+      return llvm::createStringError("Not a CAF refrence");
+    }
+
+    auto name = o.getString("name");
+    if (!name) {
+      return llvm::createStringError("CAF refrence should name refrence");
+    }
+
+    return std::make_unique<CafRefExpr>(name->str());
   }
 };
 
 template <> struct JsonParseRule<BltRefExpr> {
-  static llvm::Expected<BltRefExpr> parse(const llvm::json::Value &v,
-                                          llvm::json::Path p) {
-    (void)v;
-    (void)p;
-    return llvm::createStringError("Faield");
+  static llvm::Expected<Ptr<BltRefExpr>> parse(const llvm::json::Object &o,
+                                               llvm::json::Path p) {
+    auto expr = o.getString("expr");
+    if (!expr) {
+      return llvm::createStringError(
+          "Caf refrence expression should have expr");
+    }
+
+    if (expr != "caf") {
+      return llvm::createStringError("Not a CAF refrence");
+    }
+
+    auto name = o.getString("name");
+    if (!name) {
+      return llvm::createStringError("CAF refrence should name refrence");
+    }
+
+    return std::make_unique<BltRefExpr>(name->str());
   }
 };
 
 template <> struct JsonParseRule<LocRefExpr> {
-  static llvm::Expected<LocRefExpr> parse(const llvm::json::Value &v,
-                                          llvm::json::Path p) {
-    (void)v;
-    (void)p;
-    return llvm::createStringError("Faield");
+  static llvm::Expected<Ptr<LocRefExpr>> parse(const llvm::json::Object &o,
+                                               llvm::json::Path p) {
+    auto expr = o.getString("expr");
+    if (!expr) {
+      return llvm::createStringError(
+          "Loc refrence expression should have expr");
+    }
+
+    if (expr != "loc") {
+      return llvm::createStringError("Not a loc refrence");
+    }
+
+    auto loc = o.getInteger("loc");
+    if (!loc) {
+      return llvm::createStringError("Loc refrence should name refrence");
+    }
+
+    return std::make_unique<LocRefExpr>(loc.value());
   }
 };
 
@@ -260,20 +319,27 @@ template <> struct JsonParseRule<ErrorExpr> {
 };
 
 /* clang-format off */
+template <typename T>
+std::function<
+  llvm::Expected<Ptr<Expr>>(
+    const llvm::json::Object &,
+    llvm::json::Path
+  )
+> makeGenericCallable(void) {
+  return [](const llvm::json::Object &o, llvm::json::Path p) -> llvm::Expected<Ptr<Expr>> {
+    llvm::Expected<Ptr<T>> expectExpr = JsonParseRule<T>::parse(o, p);
+    if(!expectExpr) return expectExpr.takeError();
+    /* Transfer ownership into Expr typed pointer */
+    return std::unique_ptr<Expr>(expectExpr->release());
+  };
+}
+
 inline const std::unordered_map<
     std::string,
     JsonParseRule<void>::GenericParseCallable
->JsonParseRule<void>::dispatchMap = 
-{
-{
-        "func",
-        [](const llvm::json::Object &o, llvm::json::Path p) 
-       {
-           auto funcDefPtr = JsonParseRule<FuncDefExpr>::parse(o, p);
-           Expr *exprRawPtr = funcDefPtr->release();
-           return std::unique_ptr<Expr>(exprRawPtr);
-        }
-    },
+>JsonParseRule<void>::dispatchMap = {
+    {"func", makeGenericCallable<FuncDefExpr>()},
+    {"caf", makeGenericCallable<CafDefExpr>()}
 };
 /* clang-format on */
 } // namespace funcy::hir
