@@ -8,8 +8,10 @@ pub struct Program {
     pub datadecls: Vec<DataDecl>,
     pub nwtpdecls: Vec<NwtpDecl>,
     pub typedecls: Vec<TypeDecl>,
-    pub fixtdecls: Vec<(String, u32, Dir)>,
     pub aliasdecls: Vec<AliasDecl>,
+    pub classdecls: Vec<ClassDecl>,
+    pub instdecls: Vec<InstDecl>,
+    pub fixtdecls: Vec<(String, u32, Dir)>,
 }
 
 #[derive(Clone, Debug)]
@@ -44,7 +46,13 @@ pub enum Exprt {
 }
 
 #[derive(Clone, Debug)]
-pub enum Pat {
+pub struct Pat {
+    typ: Patt,
+    loc: Loc,
+}
+
+#[derive(Clone, Debug)]
+pub enum Patt {
     Var(String),
     Cons(String, String),
     Nil,
@@ -66,10 +74,25 @@ pub struct NwtpDecl(pub String, pub Vec<String>, pub String, pub Type);
 pub struct AliasDecl(pub String, pub Vec<String>, pub Type);
 
 #[derive(Clone, Debug)]
-pub struct TypeDecl(pub String, pub Type);
+pub struct TypeDecl(pub String, pub PolyType);
 
 #[derive(Clone, Debug)]
-pub struct Type(pub BaseType, pub Vec<Type>);
+pub struct MethodDecl(pub String, pub Type);
+
+#[derive(Clone, Debug)]
+pub struct ClassDecl(pub Vec<ClassQuant>, pub String, pub String, pub Vec<MethodDecl>);
+
+#[derive(Clone, Debug)]
+pub struct InstDecl(pub Vec<ClassQuant>, pub String, pub Type, pub Vec<FuncDecl>);
+
+#[derive(Clone, Debug)]
+pub struct PolyType(pub Vec<ClassQuant>, pub Type);
+
+#[derive(Clone, Debug)]
+pub struct ClassQuant(pub String, pub String, pub Loc);
+
+#[derive(Clone, Debug)]
+pub struct Type(pub BaseType, pub Vec<Type>, pub Loc);
 
 #[derive(Clone, Debug)]
 pub enum BaseType {
@@ -100,8 +123,10 @@ impl Program {
             datadecls: Vec::new(),
             nwtpdecls: Vec::new(),
             typedecls: Vec::new(),
-            fixtdecls: vec![(":".into(), 5, Dir::Right)],
             aliasdecls: Vec::new(),
+            classdecls: Vec::new(),
+            instdecls: Vec::new(),
+            fixtdecls: vec![(":".into(), 5, Dir::Right)],
         }
     }
 
@@ -179,6 +204,12 @@ impl Expr {
             _ => (),
         }
         Ok(())
+    }
+}
+
+impl Pat {
+    pub fn new(typ: Patt, loc: Loc) -> Pat {
+        Pat { typ, loc }
     }
 }
 

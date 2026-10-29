@@ -80,6 +80,7 @@ pub enum CompileError {
     UnrecognizedToken(Loc, Vec<String>),
     ExtraToken(Loc),
 
+    Literal(Loc, &'static str),
     Precedence(Loc, String),
 }
 
@@ -148,6 +149,10 @@ impl std::fmt::Display for CompileError {
             }
             CompileError::ExtraToken(loc) => {
                 writeln!(f, "{}", "parse error: unexpected token".red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::Literal(loc, lit) => {
+                writeln!(f, "{}", format!("parse error: not a valid {} literal", lit).red())?;
                 write!(f, "{}", loc)
             }
             CompileError::Precedence(loc, op) => {
