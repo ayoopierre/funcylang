@@ -27,29 +27,6 @@ struct Expectation {
 static const struct Expectation noExpectation = {
     [](const json::Object &) { return true; }, ""};
 
-static Ptr<Expr> parseExpr(const json::Value &v, json::Path p,
-                           const Expectation &expect) {
-  const json::Object *o = v.getAsObject();
-  if (!o) {
-    p.report("expected expression");
-    return nullptr;
-  }
-
-  if (!expect.expectation(*o)) {
-    std::printf("Expectation not met: %s", expect.failure_msg.c_str());
-    return nullptr;
-  }
-
-  auto kind = o->getString("expr");
-  if (!kind) {
-    p.field("expr").report("missing expr");
-    return nullptr;
-  }
-
-  SrcLoc srcLoc{"{p.index()}"};
-  return nullptr;
-}
-
 llvm::Expected<Program> parseProgram(llvm::StringRef json,
                                      llvm::StringRef fileName) {
   auto parsed = json::parse(json);

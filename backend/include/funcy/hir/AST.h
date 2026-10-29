@@ -71,6 +71,7 @@ private:
 
 class FuncRefExpr : public Expr {
 public:
+  FuncRefExpr(std::string funcName) : _funcName(funcName) {}
   inline const std::string &getFuncName() { return _funcName; }
 
 private:
@@ -78,15 +79,17 @@ private:
 };
 
 class CafRefExpr : public Expr {
-private:
+public:
+  CafRefExpr(std::string cafName) : _cafName(cafName) {}
   inline const std::string &getCafName() { return _cafName; }
 
-public:
+private:
   std::string _cafName;
 };
 
 class BltRefExpr : public Expr {
 public:
+  BltRefExpr(std::string bltName) : _bltName(bltName) {}
   inline const std::string &getBltName(void) { return _bltName; }
 
 private:
@@ -95,6 +98,7 @@ private:
 
 class LocRefExpr : public Expr {
 public:
+  LocRefExpr(LocId loc) : _loc(loc) {}
   inline const LocId &getLocId(void) { return _loc; }
 
 private:
@@ -114,8 +118,7 @@ private:
 /*
   Lowkey a syntax sugar for "materialization" of a result.
   Practically in dataflow sense this should be optimized away,
-  during compilation we should fold this to simple expression +
-  assigmen.
+  during compilation we should remove this
 */
 class LetExpr : public Expr {
 public:
