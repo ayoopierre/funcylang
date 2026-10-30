@@ -141,6 +141,10 @@ private:
 
 class IfExpr : public Expr {
 public:
+  IfExpr(Ptr<Expr> cond, Ptr<Expr> then, Ptr<Expr> _else)
+      : _cond(std::move(cond)), _then(std::move(then)),
+        _else(std::move(_else)) {}
+
   inline const Ptr<Expr> &getCond(void) { return _cond; }
   inline const Ptr<Expr> &getThen(void) { return _then; }
   inline const Ptr<Expr> &getElse(void) { return _else; }
@@ -158,6 +162,9 @@ public:
     std::vector<Binding> _bindings;
     Ptr<Expr> _body;
   };
+
+  MatchExpr(Ptr<Expr> scrutinee, std::vector<Alt> alts)
+      : _scrutinee(std::move(scrutinee)), _alts(std::move(alts)) {}
 
   inline const Ptr<Expr> &getScrutinee(void) { return _scrutinee; }
   inline const std::vector<Alt> &getAlts(void) { return _alts; }

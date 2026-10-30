@@ -299,20 +299,74 @@ template <> struct JsonParseRule<LetExpr> {
 };
 
 template <> struct JsonParseRule<IfExpr> {
-  static llvm::Expected<IfExpr> parse(const llvm::json::Value &v,
-                                      llvm::json::Path p) {
-    (void)v;
-    (void)p;
-    return llvm::createStringError("Faield");
+  static llvm::Expected<Ptr<IfExpr>> parse(const llvm::json::Object &o,
+                                           llvm::json::Path p) {
+    auto expr = o.getString("expr");
+    if (!expr || expr != "if")
+      return llvm::createStringError("No if expr where if expeceted");
+
+    /* Parse cond */
+    const llvm::json::Object *condJson = o.getObject("cond");
+    if (!condJson)
+      return llvm::createStringError("If expr with no cond");
+    auto cond = JsonParseRule<void>::parse(*condJson, p.field("cond"));
+    if (!cond)
+      return llvm::createStringError("Failed to parse cond");
+
+    /* Parse then */
+    const llvm::json::Object *thenJson = o.getObject("then");
+    if (!thenJson)
+      return llvm::createStringError("If expr with no then");
+    auto then = JsonParseRule<void>::parse(*thenJson, p.field("then"));
+    if (!then)
+      return llvm::createStringError("Failed to parse then");
+
+    /* Parse else */
+    const llvm::json::Object *elseJson = o.getObject("else");
+    if (!elseJson)
+      return llvm::createStringError("If expr with no else");
+    auto _else = JsonParseRule<void>::parse(*elseJson, p.field("else"));
+    if (!_else)
+      return llvm::createStringError("Failed to parse else");
+
+    return std::make_unique<IfExpr>(std::unique_ptr<Expr>(cond->release()),
+                                    std::unique_ptr<Expr>(then->release()),
+                                    std::unique_ptr<Expr>(_else->release()));
   }
 };
 
 template <> struct JsonParseRule<MatchExpr> {
-  static llvm::Expected<MatchExpr> parse(const llvm::json::Value &v,
-                                         llvm::json::Path p) {
-    (void)v;
-    (void)p;
-    return llvm::createStringError("Faield");
+  static llvm::Expected<Ptr<MatchExpr>> parse(const llvm::json::Object &o,
+                                              llvm::json::Path p) {
+    auto expr = o.getString("expr");
+    if (!expr || expr != "match")
+      return llvm::createStringError("No match expr where match expeceted");
+
+    const llvm::json::Object *scrutineeJson = o.getObject("scrutinee");
+    if (scrutineeJson)
+      return llvm::createStringError("Match expr with no scrutinee");
+    auto scrutinee =
+        JsonParseRule<void>::parse(*scrutineeJson, p.field("then"));
+    if (!scrutinee)
+      return llvm::createStringError("Failed to parse then");
+
+    std::vector<MatchExpr::Alt> alts;
+    const llvm::json::Array *altsJson = o.getArray("alts");
+    if (!altsJson)
+      return llvm::createStringError("No alternatives in match expr");
+    for (const auto &alt : *altsJson) {
+      const llvm::json::Object *altJson = alt.getAsObject();
+
+      /* Parse tag */
+      auto tag = altJson->getString("tag");
+      if (!tag)
+        return llvm::createStringError("Alt expression in match with no tag");
+
+      /* Parse binds*/
+      /* Parse body */
+    }
+
+    return llvm::createStringError("Parsing not finished");
   }
 };
 
