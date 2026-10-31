@@ -14,6 +14,7 @@ use err::CompileError;
 lalrpop_mod!(parser);
 mod ast;
 mod err;
+mod tir;
 
 #[derive(Parser, Debug)]
 struct Options {
@@ -70,6 +71,8 @@ fn run() -> Result<(), CompileError> {
     parse_file(name, &mut parsed, &mut prog)?;
 
     prog.deinfix()?;
+
+    tir::typecheck(&prog)?;
 
     Ok(())
 }

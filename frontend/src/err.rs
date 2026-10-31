@@ -55,14 +55,22 @@ impl std::fmt::Display for Loc {
                     let end = self.range.end - line.start;
                     writeln!(f, "in file {} line {}", self.file.name.to_string_lossy().bold(), i + 1)?;
                     writeln!(f, "{}", &self.file.content[*line])?;
-                    writeln!(f, "{}", format!("{}{}", " ".repeat(start), "^".repeat(end - start)).red())
+                    if f.alternate() {
+                        writeln!(f, "{}", format!("{}{}", " ".repeat(start), "^".repeat(end - start)).blue())
+                    } else {
+                        writeln!(f, "{}", format!("{}{}", " ".repeat(start), "^".repeat(end - start)).red())
+                    }
                 } else {
                     writeln!(f, "in file {} lines {} to {}", self.file.name.to_string_lossy().bold(), i + 1, j + 1)
                 }
             } else {
                 writeln!(f, "in file {} line {}", self.file.name.to_string_lossy().bold(), i + 1)?;
                 writeln!(f, "{}", &self.file.content[*line])?;
-                writeln!(f, "{}", format!("{}^", " ".repeat(start)).red())
+                if f.alternate() {
+                    writeln!(f, "{}", format!("{}^", " ".repeat(start)).blue())
+                } else {
+                    writeln!(f, "{}", format!("{}^", " ".repeat(start)).red())
+                }
             }
         } else {
             writeln!(f, "in file {}", self.file.name.to_string_lossy().bold())
@@ -82,30 +90,18 @@ pub enum CompileError {
 
     Literal(Loc, &'static str),
     Precedence(Loc, String),
-}
 
-impl CompileError {
-    pub fn from_parse(e: ParseError<usize, Token<'_>, CompileError>, file: &'static File) -> Self {
-        match e {
-            ParseError::InvalidToken { location } => {
-                let loc = Loc { file, range: Range { start: location, end: location + 1 } };
-                CompileError::InvalidToken(loc)
-            }
-            ParseError::UnrecognizedEof { location, expected } => {
-                let loc = Loc { file, range: Range { start: location, end: location + 1 } };
-                CompileError::UnrecognizedEof(loc, expected)
-            }
-            ParseError::UnrecognizedToken { token: (start, _, end), expected } => {
-                let loc = Loc { file, range: Range { start, end } };
-                CompileError::UnrecognizedToken(loc, expected)
-            }
-            ParseError::ExtraToken { token: (start, _, end) } => {
-                let loc = Loc { file, range: Range { start, end } };
-                CompileError::ExtraToken(loc)
-            }
-            ParseError::User { error } => error,
-        }
-    }
+    TypeExists(Loc, String),
+
+    VarExists(Loc, String),
+    VarNotFound(Loc, String),
+
+    Kind(String),
+
+    ClassNotFound(Loc, String),
+    ClassExists(Loc, String),
+
+    Context(Loc, &'static str, Box<CompileError>),
 }
 
 impl std::fmt::Display for CompileError {
@@ -159,6 +155,58 @@ impl std::fmt::Display for CompileError {
                 writeln!(f, "{}", format!("parse error: operator ({}) without declared precedence", op).red())?;
                 write!(f, "{}", loc)
             }
+            CompileError::TypeExists(loc, name) => {
+                writeln!(f, "{}", format!("parse error: type name '{}' already used", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::VarExists(loc, name) => {
+                writeln!(f, "{}", format!("parse error: type variable '{}' already used", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::VarNotFound(loc, name) => {
+                writeln!(f, "{}", format!("parse error: type variable '{}' not found", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::Kind(msg) => {
+                writeln!(f, "{}", format!("kind error: {}", msg).red())
+            }
+            CompileError::ClassNotFound(loc, name) => {
+                writeln!(f, "{}", format!("parse error: type class '{}' not found", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::ClassExists(loc, name) => {
+                writeln!(f, "{}", format!("parse error: type class name '{}' already used", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::Context(loc, decl, e) => {
+                write!(f, "{}", e)?;
+                writeln!(f, "{}", format!("in {}:", decl).red())?;
+                write!(f, "{:#}", loc)
+            }
+        }
+    }
+}
+
+impl CompileError {
+    pub fn from_parse(e: ParseError<usize, Token<'_>, CompileError>, file: &'static File) -> Self {
+        match e {
+            ParseError::InvalidToken { location } => {
+                let loc = Loc { file, range: Range { start: location, end: location + 1 } };
+                CompileError::InvalidToken(loc)
+            }
+            ParseError::UnrecognizedEof { location, expected } => {
+                let loc = Loc { file, range: Range { start: location, end: location + 1 } };
+                CompileError::UnrecognizedEof(loc, expected)
+            }
+            ParseError::UnrecognizedToken { token: (start, _, end), expected } => {
+                let loc = Loc { file, range: Range { start, end } };
+                CompileError::UnrecognizedToken(loc, expected)
+            }
+            ParseError::ExtraToken { token: (start, _, end) } => {
+                let loc = Loc { file, range: Range { start, end } };
+                CompileError::ExtraToken(loc)
+            }
+            ParseError::User { error } => error,
         }
     }
 }

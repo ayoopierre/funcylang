@@ -29,11 +29,11 @@ match {
     r"[~!@$%^&*:<>\=\-\+\|\/\.\?]+" => OPERATOR,
 }
 
-Ident: String = IDENT => <>.into();
-Infix: String = INFIX => <>.into();
-Bind: String = {
-    IDENT => <>.into(),
-    "_" => <>.into(),
+Ident: ast::Ident = <l: @L> <name: IDENT> <r: @R> => ast::Ident { name: name.into(), loc: loc(file, l, r) };
+Infix: ast::Ident = <l: @L> <name: INFIX> <r: @R> => ast::Ident { name: name.strip_circumfix('`', '`').unwrap().into(), loc: loc(file, l, r) };
+Bind: ast::Ident = {
+    <l: @L> <name: IDENT> <r: @R> => ast::Ident { name: name.into(), loc: loc(file, l, r) },
+    <l: @L> "_" <r: @R> => ast::Ident { name: "_".into(), loc: loc(file, l, r) },
 }
 
 Int: i32 = <l: @L> <s: INT> <r: @R> =>? {
@@ -48,9 +48,9 @@ Float: f64 = <l: @L> <s: FLOAT> <r: @R> =>? {
     f64::from_str(s).map_err(|_| ParseError::User { error: CompileError::Literal(loc(file, l, r), "float") })
 };
 
-Operator: String = {
-    OPERATOR => <>.into(),
-    ":" => <>.into(),
+Operator: ast::Ident = {
+    <l: @L> <name: OPERATOR> <r: @R> => ast::Ident { name: name.into(), loc: loc(file, l, r) },
+    <l: @L> ":" <r: @R> => ast::Ident { name: ":".into(), loc: loc(file, l, r) },
 }
 Char: char = CHAR => {
     let mut chars = <>.chars();
@@ -116,19 +116,19 @@ pub Program: () = {
 
 Decl: () = {
     Import,
+    DataDecl => prog.typeconstrs.push(ast::TypeConstr::Data(<>)),
+    NwtpDecl => prog.typeconstrs.push(ast::TypeConstr::Nwtp(<>)),
+    AliasDecl => prog.typeconstrs.push(ast::TypeConstr::Alias(<>)),
     FuncDecl => prog.funcdecls.push(<>),
-    DataDecl => prog.datadecls.push(<>),
-    NwtpDecl => prog.nwtpdecls.push(<>),
     TypeDecl => prog.typedecls.push(<>),
     FixtDecl => prog.fixtdecls.push(<>),
-    AliasDecl => prog.aliasdecls.push(<>),
     ClassDecl => prog.classdecls.push(<>),
     InstDecl => prog.instdecls.push(<>),
 }
 
 Import: () = {
     "import" <l: @L> <name: Ident> <r: @R> ";" =>? {
-        parse_file(name.into(), parsed, prog).map_err(|e| {
+        parse_file(name.name.into(), parsed, prog).map_err(|e| {
             if let CompileError::IO(None, filename, ioerr) = e {
                 ParseError::User { error: CompileError::IO(Some(loc(file, l, r)), filename, ioerr) }
             } else {
@@ -139,8 +139,8 @@ Import: () = {
 }
 
 FixtDecl: (String, u32, ast::Dir) = {
-    "infixl" <assoc: Num> <name: Operator> ";" => (name, assoc, ast::Dir::Left),
-    "infixr" <assoc: Num> <name: Operator> ";" => (name, assoc, ast::Dir::Right),
+    "infixl" <assoc: Num> <name: Operator> ";" => (name.name, assoc, ast::Dir::Left),
+    "infixr" <assoc: Num> <name: Operator> ";" => (name.name, assoc, ast::Dir::Right),
 }
 
 FuncDecl: ast::FuncDecl = {
@@ -166,7 +166,7 @@ LetBind: (ast::Pat, Expr) = {
 }
 
 ExprOpsLam: Expr = {
-    <left: ExprOps> <l: @L> <op: Operator> <r: @R> <right: ExprLam> => left.op(op, loc(file, l, r), right),
+    <left: ExprOps> <op: Operator> <right: ExprLam> => left.op(op, right),
 }
 
 ExprLam: Expr = {
@@ -175,7 +175,7 @@ ExprLam: Expr = {
 
 ExprOps: Expr = {
     ExprInfix,
-    <left: ExprOps> <l: @L> <op: Operator> <r: @R> <right: ExprInfix> => left.op(op, loc(file, l, r), right),
+    <left: ExprOps> <op: Operator> <right: ExprInfix> => left.op(op, right),
 }
 
 ExprInfix: Expr = {
@@ -210,7 +210,10 @@ ListLit: Expr = {
     <l: @L> "[" <exprs: Seps<Expr, ",">> <l2: @L> "]" <r: @R> => {
         let mut exprs = exprs.into_iter().chain(std::iter::once(Expr::new(Exprt::Nil, loc(file, l2, r))));
         let first = exprs.next().unwrap();
-        let rest = exprs.map(|e| (":".into(), e.loc, e)).collect();
+        let rest = exprs.map(|e| {
+            let op = ast::Ident { name: ":".into(), loc: e.loc };
+            (op, e)
+        }).collect();
         Expr::new(Exprt::Ops(first.into(), rest), loc(file, l, r))
     }
 }
@@ -257,7 +260,7 @@ PolyType: ast::PolyType = {
 }
 
 ClassQuant: ast::ClassQuant = {
-    <l: @L> <cls: Ident> <typ: Ident> <r: @R> => ast::ClassQuant(cls, typ, loc(file, l, r)),
+    <cls: Ident> <typ: Ident> => ast::ClassQuant(cls, typ),
 }
 
 Type: ast::Type = {

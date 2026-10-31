@@ -4,18 +4,22 @@ use crate::err::{Loc, CompileError};
 
 #[derive(Clone, Debug)]
 pub struct Program {
+    pub typeconstrs: Vec<TypeConstr>,
     pub funcdecls: Vec<FuncDecl>,
-    pub datadecls: Vec<DataDecl>,
-    pub nwtpdecls: Vec<NwtpDecl>,
     pub typedecls: Vec<TypeDecl>,
-    pub aliasdecls: Vec<AliasDecl>,
     pub classdecls: Vec<ClassDecl>,
     pub instdecls: Vec<InstDecl>,
     pub fixtdecls: Vec<(String, u32, Dir)>,
 }
 
 #[derive(Clone, Debug)]
-pub struct FuncDecl(pub String, pub Vec<Pat>, pub Expr);
+pub struct Ident {
+    pub name: String,
+    pub loc: Loc,
+}
+
+#[derive(Clone, Debug)]
+pub struct FuncDecl(pub Ident, pub Vec<Pat>, pub Expr);
 
 #[derive(Clone, Debug)]
 pub struct Expr {
@@ -25,7 +29,7 @@ pub struct Expr {
 
 #[derive(Clone, Debug)]
 pub enum Exprt {
-    Var(String),
+    Var(Ident),
     Int(i32),
     Float(f64),
     Char(char),
@@ -42,7 +46,7 @@ pub enum Exprt {
     World,
     Error,
 
-    Ops(Box<Expr>, VecDeque<(String, Loc, Expr)>),
+    Ops(Box<Expr>, VecDeque<(Ident, Expr)>),
 }
 
 #[derive(Clone, Debug)]
@@ -53,50 +57,57 @@ pub struct Pat {
 
 #[derive(Clone, Debug)]
 pub enum Patt {
-    Var(String),
-    Cons(String, String),
+    Var(Ident),
+    Cons(Ident, Ident),
     Nil,
     Unit,
-    Tpl(Vec<String>),
-    Ctr(String, Vec<String>),
+    Tpl(Vec<Ident>),
+    Ctr(Ident, Vec<Ident>),
 }
 
 #[derive(Clone, Debug)]
-pub struct DataDecl(pub String, pub Vec<String>, pub Vec<Ctr>);
+pub enum TypeConstr {
+    Data(DataDecl),
+    Nwtp(NwtpDecl),
+    Alias(AliasDecl),
+}
 
 #[derive(Clone, Debug)]
-pub struct Ctr(pub String, pub Vec<Type>);
+pub struct DataDecl(pub Ident, pub Vec<Ident>, pub Vec<Ctr>);
 
 #[derive(Clone, Debug)]
-pub struct NwtpDecl(pub String, pub Vec<String>, pub String, pub Type);
+pub struct Ctr(pub Ident, pub Vec<Type>);
 
 #[derive(Clone, Debug)]
-pub struct AliasDecl(pub String, pub Vec<String>, pub Type);
+pub struct NwtpDecl(pub Ident, pub Vec<Ident>, pub Ident, pub Type);
 
 #[derive(Clone, Debug)]
-pub struct TypeDecl(pub String, pub PolyType);
+pub struct AliasDecl(pub Ident, pub Vec<Ident>, pub Type);
 
 #[derive(Clone, Debug)]
-pub struct MethodDecl(pub String, pub Type);
+pub struct TypeDecl(pub Ident, pub PolyType);
 
 #[derive(Clone, Debug)]
-pub struct ClassDecl(pub Vec<ClassQuant>, pub String, pub String, pub Vec<MethodDecl>);
+pub struct MethodDecl(pub Ident, pub Type);
 
 #[derive(Clone, Debug)]
-pub struct InstDecl(pub Vec<ClassQuant>, pub String, pub Type, pub Vec<FuncDecl>);
+pub struct ClassDecl(pub Vec<ClassQuant>, pub Ident, pub Ident, pub Vec<MethodDecl>);
+
+#[derive(Clone, Debug)]
+pub struct InstDecl(pub Vec<ClassQuant>, pub Ident, pub Type, pub Vec<FuncDecl>);
 
 #[derive(Clone, Debug)]
 pub struct PolyType(pub Vec<ClassQuant>, pub Type);
 
 #[derive(Clone, Debug)]
-pub struct ClassQuant(pub String, pub String, pub Loc);
+pub struct ClassQuant(pub Ident, pub Ident);
 
 #[derive(Clone, Debug)]
 pub struct Type(pub BaseType, pub Vec<Type>, pub Loc);
 
 #[derive(Clone, Debug)]
 pub enum BaseType {
-    Var(String),
+    Var(Ident),
     Fun,
     Tuple(usize),
     List,
@@ -119,11 +130,9 @@ pub enum Dir {
 impl Program {
     pub fn new() -> Self {
         Self {
+            typeconstrs: Vec::new(),
             funcdecls: Vec::new(),
-            datadecls: Vec::new(),
-            nwtpdecls: Vec::new(),
             typedecls: Vec::new(),
-            aliasdecls: Vec::new(),
             classdecls: Vec::new(),
             instdecls: Vec::new(),
             fixtdecls: vec![(":".into(), 5, Dir::Right)],
@@ -149,13 +158,13 @@ impl Expr {
         Expr::new(Exprt::App(self.into(), arg.into()), sum)
     }
 
-    pub fn op(mut self, op: String, loc: Loc, other: Expr) -> Expr {
+    pub fn op(mut self, op: Ident, other: Expr) -> Expr {
         if let Exprt::Ops(_, ops) = &mut self.typ {
-            ops.push_back((op, loc, other));
+            ops.push_back((op, other));
             self
         } else {
             let sum = self.loc + other.loc;
-            Expr::new(Exprt::Ops(self.into(), [(op, loc, other)].into()), sum)
+            Expr::new(Exprt::Ops(self.into(), [(op, other)].into()), sum)
         }
     }
 
@@ -192,7 +201,7 @@ impl Expr {
             }
             Exprt::Ops(first, rest) => {
                 first.deinfix(fixs)?;
-                for (_, _, expr) in rest.iter_mut() {
+                for (_, expr) in rest.iter_mut() {
                     expr.deinfix(fixs)?;
                 }
                 if let Exprt::Ops(first, mut rest) = std::mem::replace(&mut self.typ, Exprt::Unit) {
@@ -213,19 +222,20 @@ impl Pat {
     }
 }
 
-fn parse_prec(mut lhs: Expr, rest: &mut VecDeque<(String, Loc, Expr)>, min_prec: u32, fixs: &Vec<(String, u32, Dir)>) -> Result<Expr, CompileError> {
-    while let Some((op, loc, _)) = rest.front() {
-        let (_, prec, _) = fixs.iter().find(|(name, _, _)| name == op)
-            .ok_or(CompileError::Precedence(*loc, op.clone()))?;
+fn parse_prec(mut lhs: Expr, rest: &mut VecDeque<(Ident, Expr)>, min_prec: u32, fixs: &Vec<(String, u32, Dir)>) -> Result<Expr, CompileError> {
+    while let Some((op, _)) = rest.front() {
+        let (_, prec, _) = fixs.iter().find(|(name, _, _)| name == &op.name)
+            .ok_or(CompileError::Precedence(op.loc, op.name.clone()))?;
         if !(*prec >= min_prec) {
             break;
         }
-        let (op, loc, mut rhs) = rest.pop_front().unwrap();
+        let (op, mut rhs) = rest.pop_front().unwrap();
+        let loc = op.loc;
         let op = Expr::new(Exprt::Var(op), loc);
         let op_prec = *prec;
-        while let Some((op, loc, _)) = rest.front() {
-            let (_, prec, dir) = fixs.iter().find(|(name, _, _)| name == op)
-                .ok_or(CompileError::Precedence(*loc, op.clone()))?;
+        while let Some((op, _)) = rest.front() {
+            let (_, prec, dir) = fixs.iter().find(|(name, _, _)| name == &op.name)
+                .ok_or(CompileError::Precedence(op.loc, op.name.clone()))?;
             if !(*prec > op_prec || (*dir == Dir::Right && *prec == op_prec)) {
                 break;
             }
