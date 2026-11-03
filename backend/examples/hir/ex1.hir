@@ -5,7 +5,7 @@
             "name": "add",
             "args": [
 	            {"loc": 0, "usage": "1"},
-	            {"loc": 1, "usage": 1}
+	            {"loc": 1, "usage": "1"}
 	        ],
             "body": {
                 "expr": "app",

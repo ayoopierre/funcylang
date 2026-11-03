@@ -191,9 +191,9 @@ Example of a function that adds two integers using the compiler builtin `intadd`
     "funcs": [
         {
             "name": "add",
-            "params": [
+            "args": [
 	            {"loc": 0, "usage": "1"},
-	            {"loc": 1, "usage": 1}
+	            {"loc": 1, "usage": "1"}
 	        ],
             "body": {
                 "expr": "app",
