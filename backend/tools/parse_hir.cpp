@@ -6,20 +6,21 @@
 int main(int argc, char **argv) {
   if (argc != 2) {
     std::printf("Provide valid .hir file path\n");
-    return 0;
+    return 1;
   }
 
   auto buffer = llvm::MemoryBuffer::getFile(argv[1]);
   if(!buffer){
     std::printf("Failed to load file\n");
-    return 0;
+    return 1;
   }
 
   llvm::StringRef json(buffer->get()->getBuffer());
-  auto program = funcy::hir::parseProgram(json, argv[1]);
+  auto program = funcy::hir::parseProgram2(json, argv[1]);
 
   if(!program){
     llvm::errs() << llvm::toString(program.takeError()) << '\n';
+    return 1;
   }
   std::printf("Program parsed...\n");
 
