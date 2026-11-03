@@ -98,6 +98,8 @@ pub enum CompileError {
 
     Kind(String),
 
+    AliasArity(Loc, String),
+
     ClassNotFound(Loc, String),
     ClassExists(Loc, String),
 
@@ -169,6 +171,10 @@ impl std::fmt::Display for CompileError {
             }
             CompileError::Kind(msg) => {
                 writeln!(f, "{}", format!("kind error: {}", msg).red())
+            }
+            CompileError::AliasArity(loc, name) => {
+                writeln!(f, "{}", format!("type error: type alias '{}' not fully applied", name).red())?;
+                write!(f, "{}", loc)
             }
             CompileError::ClassNotFound(loc, name) => {
                 writeln!(f, "{}", format!("parse error: type class '{}' not found", name).red())?;
