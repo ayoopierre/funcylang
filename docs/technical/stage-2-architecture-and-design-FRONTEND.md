@@ -50,8 +50,6 @@ The implemented optimizations and program transformations include:
 
 After all transformations have been applied, the resulting IR is serialized into JSON format and emitted for consumption by the backend.
 
-### 1.2 Backend
-
 
 ---
 
