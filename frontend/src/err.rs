@@ -103,6 +103,10 @@ pub enum CompileError {
     ClassNotFound(Loc, String),
     ClassExists(Loc, String),
 
+    TypeDeclared(Loc, String),
+    FuncExists(Loc, String),
+    FuncNotFound(Loc, String),
+
     Context(Loc, &'static str, Box<CompileError>),
 }
 
@@ -182,6 +186,18 @@ impl std::fmt::Display for CompileError {
             }
             CompileError::ClassExists(loc, name) => {
                 writeln!(f, "{}", format!("parse error: type class name '{}' already used", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::TypeDeclared(loc, name) => {
+                writeln!(f, "{}", format!("parse error: type for function '{}' already declared", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::FuncExists(loc, name) => {
+                writeln!(f, "{}", format!("parse error: function name '{}' already used", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::FuncNotFound(loc, name) => {
+                writeln!(f, "{}", format!("parse error: function '{}' not found", name).red())?;
                 write!(f, "{}", loc)
             }
             CompileError::Context(loc, decl, e) => {

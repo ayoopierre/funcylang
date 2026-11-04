@@ -85,6 +85,7 @@ struct Context {
     aliases: HashMap<String, TypeAlias>,
     types: HashMap<String, TypeDecl>,
     classes: HashMap<String, Class>,
+    functypes: HashMap<String, Option<PolyType>>,
 
     varmap: HashMap<String, (TypeVar, Kind, bool)>,
     currtype: u64,
@@ -96,6 +97,7 @@ pub fn typecheck(prog: &ast::Program) -> Result<(), CompileError> {
         aliases: HashMap::new(),
         types: HashMap::new(),
         classes: HashMap::new(),
+        functypes: HashMap::new(),
         varmap: HashMap::new(),
         currtype: 0,
         currkind: 0,
@@ -104,6 +106,16 @@ pub fn typecheck(prog: &ast::Program) -> Result<(), CompileError> {
     ctx.load_typeconstrs(prog)?;
     ctx.load_classes(prog)?;
     ctx.load_instances(prog)?;
+    ctx.load_typedecls(prog)?;
+
+    println!();
+    for (name, typ) in ctx.functypes.iter() {
+        if let Some(typ) = typ {
+            println!("{} :: {}", name, typ);
+        } else {
+            println!("{} :: ???", name);
+        }
+    }
 
     Ok(())
 }
@@ -131,9 +143,11 @@ impl Context {
                     self.types.insert(data.name.clone(), TypeDecl { kind: ktype.clone(), nwtp: false });
 
                     let mut kargs = Vec::new();
+                    let mut targs = Vec::new();
                     for arg in args.iter() {
-                        let (_, karg) = self.varmap_add(arg)?;
+                        let (var, karg) = self.varmap_add(arg)?;
                         kargs.push(karg);
+                        targs.push(Type { base: BaseType::Var(var), args: vec![] });
                     }
 
                     let mut constraints = VecDeque::new();
@@ -155,15 +169,37 @@ impl Context {
                     println!("{} :: {}", data.name, ktype);
                     self.types.get_mut(&data.name).unwrap().kind = ktype;
 
-                    // TODO load constructor types
+                    let tout = Type {
+                        base: BaseType::Decl(data.name.clone()),
+                        args: targs,
+                    };
+                    for ast::Ctr(ctr, fields) in ctrs.iter() {
+                        let mut tout = tout.clone();
+                        for field in fields.iter().rev() {
+                            let tin = self.load_type(field, true)?;
+                            tout = Type {
+                                base: BaseType::Func,
+                                args: vec![tin, tout],
+                            };
+                        }
+                        let polytyp = PolyType {
+                            typ: tout,
+                            quants: vec![],
+                        };
+                        if self.functypes.insert(ctr.name.clone(), Some(polytyp)).is_some() {
+                            return Err(CompileError::FuncExists(ctr.loc, ctr.name.clone()));
+                        }
+                    }
                 }
                 ast::TypeConstr::Nwtp(nwtp) => {
-                    let ast::NwtpDecl(nwtp, args, _, field) = nwtp;
+                    let ast::NwtpDecl(nwtp, args, ctr, field) = nwtp;
 
                     let mut kargs = Vec::new();
+                    let mut targs = Vec::new();
                     for arg in args.iter() {
-                        let (_, karg) = self.varmap_add(arg)?;
+                        let (var, karg) = self.varmap_add(arg)?;
                         kargs.push(karg);
+                        targs.push(Type { base: BaseType::Var(var), args: vec![] });
                     }
 
                     let mut constraints = VecDeque::new();
@@ -180,7 +216,22 @@ impl Context {
                     println!("{} :: {}", nwtp.name, ktype);
                     self.types.insert(nwtp.name.clone(), TypeDecl { kind: ktype, nwtp: true });
 
-                    // TODO load constructor type
+                    let mut tout = Type {
+                        base: BaseType::Decl(nwtp.name.clone()),
+                        args: targs,
+                    };
+                    let tin = self.load_type(field, true)?;
+                    tout = Type {
+                        base: BaseType::Func,
+                        args: vec![tin, tout],
+                    };
+                    let polytyp = PolyType {
+                        typ: tout,
+                        quants: vec![],
+                    };
+                    if self.functypes.insert(ctr.name.clone(), Some(polytyp)).is_some() {
+                        return Err(CompileError::FuncExists(ctr.loc, ctr.name.clone()));
+                    }
                 }
                 ast::TypeConstr::Alias(alias) => {
                     let ast::AliasDecl(alias, args, body) = alias;
@@ -189,8 +240,8 @@ impl Context {
                     let mut varargs = Vec::new();
                     for arg in args.iter() {
                         let (var, karg) = self.varmap_add(arg)?;
-                        varargs.push(var);
                         kargs.push(karg);
+                        varargs.push(var);
                     }
 
                     let mut constraints = VecDeque::new();
@@ -205,8 +256,7 @@ impl Context {
                         .map_err(|e| CompileError::Context(alias.loc, "type alias definition", e.into()))?;
                     println!("{} :: {}", alias.name, ktype);
 
-                    let body = self.load_type(body)?;
-                    println!("{} ({}) = {}", alias.name, varargs.len(), body);
+                    let body = self.load_type(body, true)?;
                     self.aliases.insert(alias.name.clone(), TypeAlias { kind: ktype, args: varargs, body });
                 }
             }
@@ -220,15 +270,17 @@ impl Context {
             let ast::ClassDecl(quants, cls, var, methods) = cls;
             let mut constraints = VecDeque::new();
 
+            let (clsvar, mut kcls) = self.varmap_add(&var)?;
+
             for ast::ClassQuant(cls, var) in quants.iter() {
                 let cls = self.classes.get(&cls.name)
                     .ok_or(CompileError::ClassNotFound(cls.loc, cls.name.clone()))?;
                 let kcls = cls.kind.clone();
-                let (_, kvar) = self.varmap_put(&var, true);
+                let (_, kvar) = self.varmap_get(&var)?;
                 constraints.push_back((kcls, kvar));
             }
+            // TODO save superclasses
 
-            let (_, mut kcls) = self.varmap_add(&var)?;
             for ast::MethodDecl(_, tmethod) in methods.iter() {
                 let kmethod = self.infer_kind(&mut constraints, tmethod, false, false)?;
                 constraints.push_back((kmethod, Kind::Star));
@@ -242,9 +294,23 @@ impl Context {
                 return Err(CompileError::ClassExists(cls.loc, cls.name.clone()));
             }
 
-            self.varmap.clear();
+            for ast::MethodDecl(method, tmethod) in methods.iter() {
+                let tmethod = self.load_type(tmethod, false)?;
+                let quant = ClassQuant {
+                    cls: cls.name.clone(),
+                    typ: clsvar,
+                };
+                let polytyp = PolyType {
+                    typ: tmethod,
+                    quants: vec![quant],
+                };
+                if self.functypes.insert(method.name.clone(), Some(polytyp)).is_some() {
+                    return Err(CompileError::FuncExists(method.loc, method.name.clone()));
+                }
+                self.varmap_halfclear();
+            }
 
-            // TODO load method types
+            self.varmap.clear();
         }
         Ok(())
     }
@@ -272,6 +338,47 @@ impl Context {
                 .map_err(|e| CompileError::Context(cls.loc, "instance definition", e.into()))?;
 
             // TODO load to instance map
+        }
+        Ok(())
+    }
+
+    fn load_typedecls(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
+        for ast::FuncDecl(ident, ..) in prog.funcdecls.iter() {
+            if self.functypes.insert(ident.name.clone(), None).is_some() {
+                return Err(CompileError::FuncExists(ident.loc, ident.name.clone()));
+            }
+        }
+        for typedecl in prog.typedecls.iter() {
+            let ast::TypeDecl(ident, polytyp) = typedecl;
+            let ast::PolyType(astquants, tfunc) = polytyp;
+            let mut constraints = VecDeque::new();
+
+            let mut quants = Vec::new();
+            for ast::ClassQuant(ident, var) in astquants.iter() {
+                let cls = self.classes.get(&ident.name)
+                    .ok_or(CompileError::ClassNotFound(ident.loc, ident.name.clone()))?;
+                let kcls = cls.kind.clone();
+                let (var, kvar) = self.varmap_put(&var, true);
+                quants.push(ClassQuant { cls: ident.name.clone(), typ: var });
+                constraints.push_back((kcls, kvar));
+            }
+
+            let kfunc = self.infer_kind(&mut constraints, tfunc, false, false)?;
+            constraints.push_back((kfunc, Kind::Star));
+
+            KindSolver::new(constraints, None).digest()
+                .map_err(|e| CompileError::Context(ident.loc, "type declaration", e.into()))?;
+
+            let typ = self.load_type(tfunc, false)?;
+            let polytyp = PolyType { quants, typ };
+            if let Some(functype) = self.functypes.get_mut(&ident.name) {
+                if functype.is_some() {
+                    return Err(CompileError::TypeDeclared(ident.loc, ident.name.clone()));
+                }
+                *functype = Some(polytyp);
+            } else {
+                return Err(CompileError::FuncNotFound(ident.loc, ident.name.clone()));
+            }
         }
         Ok(())
     }
@@ -346,7 +453,7 @@ impl Context {
         }
     }
 
-    fn load_type(&mut self, typ: &ast::Type) -> Result<Type, CompileError> {
+    fn load_type(&mut self, typ: &ast::Type, strict: bool) -> Result<Type, CompileError> {
         let ast::Type(astbase, astargs, loc) = typ;
 
         let mut base = match astbase {
@@ -356,8 +463,13 @@ impl Context {
                 } else if self.aliases.contains_key(&ident.name) {
                     BaseType::Decl(ident.name.clone())
                 } else {
-                    let (var, _) = self.varmap_get(ident)?;
-                    BaseType::Var(var)
+                    if strict {
+                        let (var, _) = self.varmap_get(ident)?;
+                        BaseType::Var(var)
+                    } else {
+                        let (var, _) = self.varmap_put(ident, false);
+                        BaseType::Var(var)
+                    }
                 }
             }
             ast::BaseType::Fun => BaseType::Func,
@@ -375,7 +487,7 @@ impl Context {
 
         let mut args = Vec::new();
         for arg in astargs.iter() {
-            args.push(self.load_type(arg)?);
+            args.push(self.load_type(arg, strict)?);
         }
 
         if let BaseType::Decl(name) = &base {
@@ -572,18 +684,23 @@ impl Type {
     }
 
     fn subst(&mut self, var: TypeVar, new: &Type) {
+        for arg in self.args.iter_mut() {
+            arg.subst(var, new);
+        }
         match &self.base {
-            BaseType::Var(old) |
+            BaseType::Var(old) => {
+                if *old == var {
+                    let mut rest = std::mem::take(&mut self.args);
+                    *self = new.clone();
+                    self.args.append(&mut rest);
+                }
+            }
             BaseType::Never(old) => {
                 if *old == var {
                     *self = new.clone();
                 }
             }
-            _ => {
-                for arg in self.args.iter_mut() {
-                    arg.subst(var, new);
-                }
-            }
+            _ => ()
         }
     }
 
@@ -597,14 +714,21 @@ impl Type {
     }
 }
 
+impl std::fmt::Display for KindVar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> Result<(), std::fmt::Error> {
+        let KindVar(var) = self;
+        write!(f, "k{}", var)
+    }
+}
+
 impl std::fmt::Display for Kind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> Result<(), std::fmt::Error> {
         match self {
             Kind::Star => {
                 write!(f, "*")
             }
-            Kind::Var(KindVar(var)) => {
-                write!(f, "k{}", var)
+            Kind::Var(var) => {
+                write!(f, "{}", var)
             }
             Kind::Arrow(left, right) => {
                 if let Kind::Arrow(..) = **left {
@@ -617,14 +741,37 @@ impl std::fmt::Display for Kind {
     }
 }
 
+impl std::fmt::Display for TypeVar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> Result<(), std::fmt::Error> {
+        let TypeVar(var) = self;
+        write!(f, "t{}", var)
+    }
+}
+
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> Result<(), std::fmt::Error> {
         match &self.base {
-            BaseType::Var(TypeVar(var)) => write!(f, "t{}", var),
+            BaseType::Var(var) => {
+                write!(f, "{}", var)?;
+                for arg in self.args.iter() {
+                    if let BaseType::Func = &arg.base {
+                        write!(f, " ({})", arg)?;
+                    } else if let BaseType::Var(_) = &arg.base && arg.args.len() > 0 {
+                        write!(f, " ({})", arg)?;
+                    } else if let BaseType::Decl(_) = &arg.base && arg.args.len() > 0 {
+                        write!(f, " ({})", arg)?;
+                    } else {
+                        write!(f, " {}", arg)?;
+                    }
+                }
+                Ok(())
+            }
             BaseType::Decl(name) => {
                 write!(f, "{}", name)?;
                 for arg in self.args.iter() {
                     if let BaseType::Func = &arg.base {
+                        write!(f, " ({})", arg)?;
+                    } else if let BaseType::Var(_) = &arg.base && arg.args.len() > 0 {
                         write!(f, " ({})", arg)?;
                     } else if let BaseType::Decl(_) = &arg.base && arg.args.len() > 0 {
                         write!(f, " ({})", arg)?;
@@ -635,10 +782,26 @@ impl std::fmt::Display for Type {
                 Ok(())
             }
             BaseType::Func => {
-                if let BaseType::Func = &self.args[0].base {
-                    write!(f, "({}) -> {}", self.args[0], self.args[1])
+                if self.args.len() == 2 {
+                    if let BaseType::Func = &self.args[0].base {
+                        write!(f, "({}) -> {}", self.args[0], self.args[1])
+                    } else {
+                        write!(f, "{} -> {}", self.args[0], self.args[1])
+                    }
                 } else {
-                    write!(f, "{} -> {}", self.args[0], self.args[1])
+                    write!(f, "(->)")?;
+                    for arg in self.args.iter() {
+                        if let BaseType::Func = &arg.base {
+                            write!(f, " ({})", arg)?;
+                        } else if let BaseType::Var(_) = &arg.base && arg.args.len() > 0 {
+                            write!(f, " ({})", arg)?;
+                        } else if let BaseType::Decl(_) = &arg.base && arg.args.len() > 0 {
+                            write!(f, " ({})", arg)?;
+                        } else {
+                            write!(f, " {}", arg)?;
+                        }
+                    }
+                    Ok(())
                 }
             }
             BaseType::Tuple(_) => {
@@ -648,7 +811,13 @@ impl std::fmt::Display for Type {
                 }
                 write!(f, ")")
             }
-            BaseType::List => write!(f, "[{}]", self.args[0]),
+            BaseType::List => {
+                if let Some(arg) = self.args.get(0) {
+                    write!(f, "[{}]", arg)
+                } else {
+                    write!(f, "[]")
+                }
+            }
             BaseType::Int => write!(f, "int"),
             BaseType::Float => write!(f, "float"),
             BaseType::Char => write!(f, "char"),
@@ -657,6 +826,20 @@ impl std::fmt::Display for Type {
             BaseType::World => write!(f, "#world"),
             BaseType::File => write!(f, "file"),
             BaseType::Never(_) => write!(f, "never"),
+        }
+    }
+}
+
+impl std::fmt::Display for PolyType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> Result<(), std::fmt::Error> {
+        if self.quants.len() == 0 {
+            write!(f, "{}", self.typ)
+        } else {
+            write!(f, "{{{} {}", self.quants[0].cls, self.quants[0].typ)?;
+            for quant in self.quants.iter().skip(1) {
+                write!(f, ", {} {}", quant.cls, quant.typ)?;
+            }
+            write!(f, "}} => {}", self.typ)
         }
     }
 }
