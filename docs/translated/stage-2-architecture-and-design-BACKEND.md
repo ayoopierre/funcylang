@@ -4,28 +4,28 @@
 
 ## 1. Architektura i projekt systemu
 
-### 1.1 Backend: moduły i ich zadania
+### 1.1 Backend: moduły i ich odpowiedzialności
 
-Backend kompilatora dostaje od frontendu handoff IR (HIR) i na jego podstawie tworzy natywny plik wykonywalny dla wybranej platformy (CPU albo GPU NVIDIA). Backend działa *bez szerszego kontekstu*: wszystko, co wymaga wiedzy o całym programie (typy, czystość funkcji, rekurencja, sposób użycia wartości), liczy frontend i zapisuje w HIR. Backend nie interpretuje programu. Cały kod, łącznie z przepływem sterowania i kodem hosta, jest kompilowany do LLVM IR. Ręcznie pisany kod to tylko mała biblioteka runtime, którą wywołuje wygenerowany kod.
+Backend kompilatora przyjmuje reprezentację pośrednią przekazywaną przez frontend (handoff IR, HIR) i na jej podstawie generuje natywny plik wykonywalny dla wybranej platformy docelowej (CPU lub GPU firmy NVIDIA). Backend działa *poza kontekstem* całego programu: wszystkie informacje wymagające globalnej wiedzy o programie (typy, czystość, rekurencja, sposób użycia wartości) są wyznaczane przez frontend i zapisywane w HIR. Backend nie interpretuje programu. Cały kod, włącznie z przepływem sterowania i kodem hosta, jest kompilowany do LLVM IR, a kod pisany ręcznie ogranicza się do niewielkiej biblioteki uruchomieniowej (runtime), wywoływanej z wygenerowanego kodu.
 
-HIR to mały, leniwy (lazy), wyższego rzędu (higher-order) język rdzeniowy po lambda lifting (podobny do STG z GHC). Zawiera:
-- globalne funkcje o znanej liczbie argumentów (known arity) i bez zmiennych wolnych,
-- CAF-y (leniwe stałe globalne),
-- `let`, `if`, `match`,
+HIR jest niewielkim, leniwym (lazy) językiem rdzeniowym z funkcjami wyższego rzędu, poddanym wcześniej przekształceniu lambda lifting (zbliżonym do STG z kompilatora GHC). Obejmuje on:
+- funkcje globalne o znanej liczbie argumentów (known arity), pozbawione zmiennych wolnych,
+- CAF-y (leniwie obliczane stałe globalne),
+- konstrukcje `let`, `if` oraz `match`,
 - konstruktory (`pack`),
-- wywołania funkcji i funkcji wbudowanych (built-ins),
-- jawny world token, który ustala kolejność efektów IO.
+- aplikacje funkcji oraz funkcji wbudowanych (built-ins),
+- jawny world token, który wyznacza kolejność efektów IO.
 
 Backend składa się z następujących etapów:
 
 ```mermaid
 flowchart TD
-    JSON["HIR (JSON)"] --> PARSE["Parsowanie HIR + weryfikacja"]
+    JSON["HIR (JSON)"] --> PARSE["Parsowanie i weryfikacja HIR"]
     PARSE --> IMPORT["Import: AST HIR do funcy + arith + scf + func"]
     IMPORT --> FOPT["Optymalizacje funkcyjne (passy MLIR)"]
-    FOPT --> REG["Region formation: CFG z czystych kerneli DAG"]
+    FOPT --> REG["Region formation: CFG złożony z czystych kerneli DAG"]
     REG --> STD["funcy do std (func/arith/scf + tensor/linalg)"]
-    STD --> TOPT["Optymalizacje tensorów: fusion, tiling, bufferization"]
+    STD --> TOPT["Optymalizacje tensorowe: fusion, tiling, bufferization"]
     TOPT --> CPU["Ścieżka CPU: vector do LLVM (AVX-512)"]
     TOPT --> GPU["Ścieżka GPU: gpu do NVVM do cubin"]
     STD --> RT["funcy do runtime: thunki, domknięcia, ADT do llvm + wywołania libfuncyrt"]
@@ -37,85 +37,83 @@ flowchart TD
 
 #### Parsowanie i weryfikacja HIR
 
-Dokument JSON jest parsowany do drzewa AST w pamięci (`funcy::hir::Program`). Następnie weryfikator sprawdza, czy struktura programu jest poprawna:
-- lokalne identyfikatory są unikalne i związane,
-- nazwy funkcji, CAF-ów i funkcji wbudowanych są znane,
-- liczba argumentów funkcji wbudowanych i konstruktorów się zgadza,
-- (gdy frontend zacznie je wysyłać) typy i kształty (shapes) w każdym wywołaniu funkcji wbudowanej są spójne.
+Dokument JSON jest parsowany do drzewa AST przechowywanego w pamięci (`funcy::hir::Program`). Następnie weryfikator sprawdza poprawność strukturalną programu, w szczególności:
+- unikalność i związanie identyfikatorów lokalnych,
+- istnienie przywoływanych funkcji, CAF-ów i funkcji wbudowanych,
+- zgodność liczby argumentów funkcji wbudowanych i konstruktorów,
+- (gdy frontend zacznie dostarczać te informacje) spójność typów i kształtów (shapes) w każdej aplikacji funkcji wbudowanej.
 
-Niepoprawne wejście jest odrzucane, zanim powstanie jakikolwiek kod MLIR. Komunikat błędu wskazuje miejsce w JSON-ie (np. `funcs[3].body.args[1]`).
+Niepoprawne dane wejściowe są odrzucane jeszcze przed zbudowaniem jakiegokolwiek kodu MLIR, a komunikat diagnostyczny wskazuje odpowiednie miejsce w dokumencie JSON (np. `funcs[3].body.args[1]`).
 
 #### Import (HIR do MLIR)
 
-Prosta, jednoprzebiegowa translacja AST do MLIR, węzeł po węźle. Importer nie podejmuje żadnych decyzji optymalizacyjnych. Jego zadanie to wiernie zapisać znaczenie programu w dialekcie `funcy` oraz w standardowych dialektach MLIR (`arith` dla funkcji wbudowanych i literałów, `scf` dla `if`, `func` dla funkcji). Leniwość, częściowa aplikacja (partial application), ADT i world token zostają zachowane w IR (w typach, traitach operacji i atrybutach). Dzięki temu późniejsze passy nie muszą ich odkrywać na nowo.
+Importer wykonuje jednoprzebiegowe, strukturalne tłumaczenie AST na MLIR. Nie podejmuje on żadnych decyzji optymalizacyjnych, a jedynie wiernie odwzorowuje semantykę programu w dialekcie `funcy` oraz w dialektach standardowych (`arith` dla funkcji wbudowanych i literałów, `scf` dla `if`, `func` dla funkcji). Leniwość, częściowa aplikacja (partial application), typy ADT oraz world token są zachowywane w IR (w postaci typów, traitów operacji i atrybutów), dzięki czemu kolejne passy nie muszą ponownie wyprowadzać tych własności.
 
-Na start (kamień milowy B1) ten sam importer może działać w trybie *strict-subset*. W tym trybie generuje od razu zwykłe `func`/`arith`/`scf` dla programów, które używają tylko pełnych (saturated) wywołań i funkcji wbudowanych.
+Na etapie początkowym (kamień milowy B1) importer może działać w trybie *strict-subset*, w którym dla programów korzystających wyłącznie z pełnych (saturated) wywołań i funkcji wbudowanych generuje bezpośrednio kod w dialektach `func`/`arith`/`scf`.
 
 #### Optymalizacje funkcyjne
 
-Całe rozumowanie „funkcyjne" jest zaimplementowane jako passy MLIR na dialekcie `funcy`. Passy są uruchamiane w pętli (simplifier loop):
+Wszystkie optymalizacje o charakterze funkcyjnym są zaimplementowane jako passy MLIR działające na dialekcie `funcy` i uruchamiane iteracyjnie (simplifier loop):
 
-- **Arity resolution:** zamiana `apply(pap f a, b)` na znane, pełne wywołanie; rozbijanie wywołań z nadmiarem argumentów (over-saturated).
-- **Strictification i worker/wrapper:** na podstawie adnotacji użycia od frontendu (`0 ? 1 S L`) albo własnej analizy demand w backendzie wartości są liczone od razu (eagerly), usuwane są pary `thunk`/`force`, a typ `lazy<T>` jest zamieniany na `T`.
-- **Inlining i canonicalisation:** standardowy inliner MLIR, CSE (common sub-expression elimination), DCE (dead code elimination) i canonicalisation. Działają one dzięki poprawnym traitom czystości i spekulacji na operacjach `funcy`. Do tego case-of-known-constructor folding.
-- **Specjalizacja funkcji wyższego rzędu (podejście jak w szablonach):** kopiowanie funkcji takich jak `map f` dla każdego konkretnego `f` i ich inlining. Potem sprawdzenie rekurencji (silnie spójne składowe grafu wywołań, SCC) dla funkcji używanych wewnątrz map na tensorach.
-- **Let-floating i rekurencja ogonowa:** przenoszenie leniwych wiązań do tych gałęzi, które ich potrzebują; zamiana wywołań ogonowych funkcji samej siebie na pętle (`scf.while`).
+- **Arity resolution:** zwijanie `apply(pap f a, b)` do znanego, pełnego wywołania oraz rozdzielanie wywołań z nadmiarową liczbą argumentów (over-saturated).
+- **Strictification i worker/wrapper:** wykorzystanie adnotacji użycia dostarczanych przez frontend (`0 ? 1 S L`) lub analizy demand w backendzie w celu gorliwego (eager) obliczania wartości, usuwania par `thunk`/`force` oraz zastępowania typu `lazy<T>` typem `T`.
+- **Inlining i canonicalisation:** standardowy inliner MLIR, CSE (common sub-expression elimination), DCE (dead code elimination) oraz canonicalisation. Ich poprawne działanie zapewniają odpowiednie traity czystości i spekulacji zdefiniowane dla operacji `funcy`. Dodatkowo stosowane jest case-of-known-constructor folding.
+- **Specjalizacja funkcji wyższego rzędu (podejście szablonowe):** klonowanie funkcji, takich jak `map f`, dla każdej konkretnej funkcji `f` i jej inlining, a następnie kontrola rekurencji (z wykorzystaniem silnie spójnych składowych grafu wywołań, SCC) dla funkcji używanych wewnątrz operacji map na tensorach.
+- **Let-floating i rekurencja ogonowa:** przenoszenie leniwych wiązań do gałęzi, które z nich korzystają, oraz zamiana rekurencyjnych wywołań ogonowych na pętle (`scf.while`).
 
 #### Region formation
 
-Program jest zamieniany na graf przepływu sterowania (CFG) na poziomie hosta. Węzły tego grafu to **DAG-i czystych, ścisłych (strict) i nierekurencyjnych obliczeń**. Każdy DAG jest wydzielany do osobnej funkcji-kernela.
+Program jest przekształcany w graf przepływu sterowania (CFG) na poziomie hosta, którego węzłami są **grafy DAG czystych, ścisłych (strict) i nierekurencyjnych obliczeń**. Każdy DAG jest wydzielany do osobnej funkcji-kernela. Nie jest to jednak bezwzględnie konieczne — w przypadku dużych składowych DAG można rozważyć heurystyki ich podziału. Istotnym problemem jest przy tym konieczność synchronizacji alokacji pamięci pomiędzy kolejnymi wywołaniami kerneli DAG, nawet przy zastosowaniu alokatora na poziomie runtime, korzystającego z wcześniej zaalokowanej puli sterownika CUDA.
 
-Nie zawsze jest to konieczne: dla dużych DAG-ów możemy szukać heurystyk, które je podzielą. Główny problem polega na tym, że alokacja pamięci musi się synchronizować pomiędzy kolejnymi wywołaniami kerneli DAG — nawet jeśli używamy alokatora w runtime, który bierze pamięć z wcześniej zaalokowanej puli sterownika CUDA.
+Granice regionów są wyznaczane w następujących miejscach:
+- instrukcje `if`, których warunek jest znany dopiero w czasie wykonania,
+- wywołania funkcji rekurencyjnych,
+- operacje IO (łańcuch world tokenów).
 
-Granice regionów stawiamy przy:
-- `if`-ach z warunkiem znanym dopiero w czasie działania programu,
-- wywołaniach funkcji rekurencyjnych,
-- operacjach IO (łańcuch world tokenów).
+Pass ten jest uruchamiany na późnym etapie, po specjalizacji i inliningu, tak aby grafy DAG były możliwie największe.
 
-Ten pass działa późno, po specjalizacji i inliningu, żeby DAG-i były jak największe.
-
-*Uwaga (poza MVP)* — w tym miejscu możemy dodawać adnotacje (zapisywane później w ABI `funcy::tensor<>`), używane do wykonania spekulatywnego. Można to zrobić za pomocą osobnego wątku zarządzanego przez runtime. Taki wątek obserwuje główny potok wykonania i próbuje przewidzieć, które tensory mogą być potrzebne w przyszłości. Jeśli coś wykryje, sprawdza obciążenie sprzętu i uruchamia obliczenie. Wtedy kernel DAG, który zależy od tego tensora, może przy uruchomieniu zauważyć, że tensor jest już w trakcie liczenia, i po prostu na niego poczekać. To prowadzi do mocno asynchronicznego potoku, co może być naturalnym kierunkiem rozwoju backendu.
+*Uwaga (poza zakresem MVP)* — na tym etapie można dodawać adnotacje (zapisywane następnie w ABI `funcy::tensor<>`) wykorzystywane do wykonania spekulatywnego. Mechanizm ten może zostać zrealizowany przez osobny wątek zarządzany przez runtime, który obserwuje główny potok wykonania i przewiduje, które tensory mogą być potrzebne w przyszłości. W przypadku takiego wykrycia wątek sprawdza obciążenie sprzętu i zleca obliczenie. Kernel DAG zależny od danego tensora może wówczas w momencie uruchomienia stwierdzić, że materializacja tego tensora jest już w toku, i oczekiwać na jej zakończenie. Prowadzi to do w dużym stopniu asynchronicznego potoku wykonania, co stanowi naturalny kierunek rozwoju backendu.
 
 #### Lowering i generowanie kodu
 
-- **funcy do std:** ścisły, otypowany kod jest zamieniany na `func`/`arith`/`scf`. Tensorowe funkcje wbudowane są zamieniane na nazwane operacje `linalg` albo `linalg.generic` na wartościach `tensor` (semantyka wartości).
-- **Optymalizacje tensorów:** element-wise fusion producentów i konsumentów `linalg`, tiling oraz One-Shot Bufferization (z użyciem informacji o liniowości z adnotacji użycia `1`, żeby robić aktualizacje w miejscu — in-place).
-- **Ścieżka CPU:** `linalg` do `vector` do `scf`/`cf` do dialektu LLVM do LLVM IR. Szerokość wektora jest brana z docelowego CPU (AVX-512). Do porównań trzymamy też wersję skalarną (bez wektoryzacji).
-- **Ścieżka GPU:** `linalg` do pętli równoległych do dialektu `gpu` (kernel outlining) do NVVM do cubin/PTX, który jest osadzany w pliku wykonywalnym hosta. Do tego uruchamianie kerneli po stronie hosta i transfery host–urządzenie.
-- **funcy do runtime:** pozostałe leniwe i wyższego rzędu konstrukcje (thunki, częściowe aplikacje, konstruktory, CAF-y, nieznane wywołania) są zamieniane na dialekt LLVM i wywołania `libfuncyrt`.
-- **Emisja:** LLVM IR jest tłumaczony do pliku obiektowego i linkowany z `libfuncyrt` (oraz z CUDA runtime dla celu GPU).
+- **funcy do std:** ścisły, otypowany kod jest konwertowany do dialektów `func`/`arith`/`scf`, a tensorowe funkcje wbudowane są obniżane do nazwanych operacji `linalg` lub do `linalg.generic` działających na wartościach typu `tensor` (semantyka wartościowa).
+- **Optymalizacje tensorowe:** element-wise fusion producentów i konsumentów `linalg`, tiling oraz One-Shot Bufferization (z wykorzystaniem informacji o liniowości wynikającej z adnotacji użycia `1` w celu realizacji aktualizacji w miejscu — in-place).
+- **Ścieżka CPU:** `linalg` do `vector` do `scf`/`cf` do dialektu LLVM do LLVM IR, przy czym szerokość wektora jest dobierana do docelowego procesora (AVX-512). W celach porównawczych utrzymywana jest również wersja skalarna (z wyłączoną wektoryzacją).
+- **Ścieżka GPU:** `linalg` do pętli równoległych do dialektu `gpu` (kernel outlining) do NVVM do cubin/PTX, osadzanego w pliku wykonywalnym hosta; obejmuje także uruchamianie kerneli po stronie hosta oraz transfery danych pomiędzy hostem a urządzeniem.
+- **funcy do runtime:** pozostałe konstrukcje leniwe i wyższego rzędu (thunki, częściowe aplikacje, konstruktory, CAF-y, wywołania nieznanych funkcji) są obniżane do dialektu LLVM oraz wywołań biblioteki `libfuncyrt`.
+- **Emisja:** LLVM IR jest tłumaczony do pliku obiektowego i linkowany z `libfuncyrt` (oraz z CUDA runtime w przypadku platformy GPU).
 
-#### Biblioteka runtime (`libfuncyrt`)
+#### Biblioteka uruchomieniowa (`libfuncyrt`)
 
-Mała biblioteka w C/C++ z interfejsem C ABI, wywoływana przez wygenerowany kod. Zapewnia:
-- start programu i zarządzanie jego cyklem życia,
+Niewielka biblioteka napisana w C/C++, udostępniająca interfejs C ABI i wywoływana przez wygenerowany kod. Odpowiada ona za:
+- punkt wejścia programu i zarządzanie jego cyklem życia,
 - obiekty na stercie (thunki, domknięcia, wartości ADT),
 - alokację buforów tensorów i zliczanie referencji,
-- transfery host–urządzenie i uruchamianie kerneli (z użyciem gotowych wrapperów CUDA runtime z MLIR),
-- IO (wypisywanie wartości prostych, napisów i tensorów),
-- zgłaszanie błędów w czasie działania.
+- transfery danych między hostem a urządzeniem oraz uruchamianie kerneli (z wykorzystaniem wrapperów CUDA runtime dostępnych w MLIR),
+- operacje IO (wypisywanie wartości prostych, łańcuchów znaków i tensorów),
+- raportowanie błędów czasu wykonania.
 
 ### 1.2 Projekt modułów: interfejsy, zależności, warstwy
 
-Backend jest napisany w C++ na bazie MLIR/LLVM i ma układ typowy dla projektów MLIR spoza głównego drzewa (out-of-tree):
+Backend jest implementowany w języku C++ z wykorzystaniem MLIR/LLVM, a jego struktura odpowiada układowi stosowanemu w projektach MLIR rozwijanych poza głównym repozytorium (out-of-tree):
 
-| Moduł           | Lokalizacja                      | Zadanie                                                                   |
+| Moduł           | Lokalizacja                      | Odpowiedzialność                                                          |
 | :-------------- | :------------------------------- | :------------------------------------------------------------------------ |
 | `hir`           | `include/funcy/hir`, `lib/hir`   | AST HIR, parser JSON, weryfikator, printer, tabela funkcji wbudowanych    |
 | `dialects`      | `dialects/funcy`                 | dialekt `funcy`: typy i operacje (ODS / TableGen)                         |
-| `conversions`   | `conversions/`                   | importer `hirToFuncy`, konwersje `FuncyToStd`, `FuncyToRuntime`           |
-| `transforms`    | `transforms/`                    | passy optymalizacyjne na `funcy` i `linalg`                               |
+| `conversions`   | `conversions/`                   | importer `hirToFuncy`, konwersje `FuncyToStd` i `FuncyToRuntime`          |
+| `transforms`    | `transforms/`                    | passy optymalizacyjne dla `funcy` i `linalg`                              |
 | `pipelines`     | `pipelines/`                     | nazwane potoki passów (`cpu`, `gpu`, `debug`)                             |
-| `targets`       | `targets/`                       | opcje platformy docelowej, emisja LLVM IR, pliki obiektowe                |
-| `runtime`       | `runtime/`                       | `libfuncyrt`, niezależny od MLIR/LLVM                                     |
+| `targets`       | `targets/`                       | opcje platform docelowych, emisja LLVM IR, pliki obiektowe                |
+| `runtime`       | `runtime/`                       | `libfuncyrt`, niezależna od MLIR/LLVM                                     |
 | `tools`         | `tools/`                         | `funcy-compile` (driver), `funcy-opt` (narzędzie do testowania passów)    |
 
-Zależności idą tylko w dół. Każdy katalog to osobna biblioteka CMake, co wymusza ten podział na warstwy (repozytorium już ma taką strukturę).
+Zależności są skierowane wyłącznie w dół hierarchii. Każdy katalog stanowi odrębną bibliotekę CMake, co wymusza zachowanie podziału na warstwy (repozytorium ma już taką strukturę).
 
 Zasady projektowe:
-1. **Każdy lowering to pass MLIR** zadeklarowany w `Passes.td`, który da się przetestować osobno w `funcy-opt`. Jedynym wyjątkiem jest importer — to zwykła funkcja (`importProgram(const hir::Program &, MLIRContext &)`), bo jego wejściem nie jest MLIR (wzorzec z przykładu toy w MLIR).
-2. **Konwersje używają infrastruktury wzorców MLIR** (`RewritePatternSet` + `ConversionTarget` + `TypeConverter`) i udostępniają funkcje `populateXxxPatterns(...)`. Dzięki temu potoki CPU i GPU korzystają z tych samych wzorców.
-3. **Tylko w pipelines ustala się kolejność passów.** Driver `funcy-opt` i testy uruchamiają te same zarejestrowane potoki.
+1. **Każdy lowering jest passem MLIR** zadeklarowanym w `Passes.td` i możliwym do niezależnego przetestowania za pomocą `funcy-opt`. Jedynym wyjątkiem jest importer, zrealizowany jako funkcja (`importProgram(const hir::Program &, MLIRContext &)`), ponieważ jego wejściem nie jest MLIR (wzorzec zaczerpnięty z przykładu toy w MLIR).
+2. **Konwersje korzystają z infrastruktury wzorców MLIR** (`RewritePatternSet` + `ConversionTarget` + `TypeConverter`) i udostępniają funkcje `populateXxxPatterns(...)`, dzięki czemu potoki CPU i GPU współdzielą te same wzorce.
+3. **Kolejność passów jest ustalana wyłącznie w potokach (pipelines).** Driver `funcy-opt` oraz testy uruchamiają te same zarejestrowane potoki.
 4. **Jedna tabela funkcji wbudowanych** (`hir/Builtins.def`: nazwa, liczba argumentów, sygnatura, rodzaj loweringu), wspólna dla weryfikatora, inferencji typów i loweringów.
 5. **Jeden nagłówek ABI runtime** (`runtime/funcy_rt.h`), któremu po stronie kompilatora odpowiada tabela deklaracji funkcji runtime.
 
@@ -123,14 +121,14 @@ Zasady projektowe:
 
 #### Dialekt `funcy`
 
-Dialekt zawiera tylko to, czego nie da się wyrazić standardowymi dialektami:
+Dialekt zawiera wyłącznie te elementy, których nie można wyrazić za pomocą dialektów standardowych:
 
-| Typ                    | Znaczenie                                         | Zamieniany na                         |
-| :--------------------- | :------------------------------------------------ | :------------------------------------ |
-| `!funcy.lazy<T>`       | `T`, które może być jeszcze nieobliczone (thunk)  | `!llvm.ptr` do obiektu na stercie     |
-| `!funcy.data<"Name">`  | obliczona wartość ADT (tag + pola)                | `!llvm.ptr`, albo `i32` dla enumów    |
-| `!funcy.fn`            | wartość funkcyjna (funkcja globalna albo PAP)     | `!llvm.ptr` do obiektu domknięcia     |
-| `!funcy.world`         | token stanu IO                                    | nic (usuwany)                         |
+| Typ                    | Znaczenie                                             | Obniżany do                           |
+| :--------------------- | :---------------------------------------------------- | :------------------------------------ |
+| `!funcy.lazy<T>`       | wartość typu `T`, być może jeszcze nieobliczona (thunk) | `!llvm.ptr` do obiektu na stercie   |
+| `!funcy.data<"Name">`  | obliczona wartość ADT (tag + pola)                    | `!llvm.ptr` lub `i32` dla enumów      |
+| `!funcy.fn`            | wartość funkcyjna (funkcja globalna lub PAP)          | `!llvm.ptr` do obiektu domknięcia     |
+| `!funcy.world`         | token stanu IO                                        | brak reprezentacji (usuwany)          |
 
 Główne operacje:
 - `funcy.func`,
@@ -139,20 +137,20 @@ Główne operacje:
 - `funcy.call` (pełne wywołanie znanej funkcji),
 - `funcy.pap` (częściowa aplikacja),
 - `funcy.apply` (wywołanie nieznanej funkcji),
-- `funcy.pack` / `funcy.match` (konstruktory i dopasowanie wzorców),
+- `funcy.pack` / `funcy.match` (konstruktory i analiza przypadków),
 - `funcy.error`.
 
-Czystość jest opisana traitami MLIR: `Pure` dla operacji, które tworzą wartości, oraz `NoMemoryEffect` + `NotSpeculatable` dla operacji, które mogą się nie zakończyć. Adnotacje użycia są trzymane jako atrybuty na wiązaniach (binders).
+Czystość jest wyrażana za pomocą traitów MLIR: `Pure` dla operacji tworzących wartości oraz `NoMemoryEffect` + `NotSpeculatable` dla operacji, których obliczenie może się nie zakończyć. Adnotacje użycia są przechowywane jako atrybuty wiązań (binders).
 
 ### 1.5 Wizja interfejsu użytkownika
 
-Backend ma tylko interfejs wiersza poleceń. Zwykle uruchamia się go przez driver `funcyc`, który odpala frontend i backend:
+Backend udostępnia wyłącznie interfejs wiersza poleceń. Standardowo jest on wywoływany za pośrednictwem drivera `funcyc`, który uruchamia frontend i backend:
 
 ```
 funcyc program.fl [--target=cpu|gpu] [-O0..3] [--emit=ir|mlir|llvm] -o program
 ```
 
-Narzędzi backendu można też używać bezpośrednio:
+Narzędzia backendu mogą być również używane bezpośrednio:
 
 ```
 funcy-compile program.ir.json [--target=cpu|gpu] [-O0..3] [--emit=hir|mlir|llvm|obj|exe]
@@ -160,19 +158,19 @@ funcy-compile program.ir.json [--target=cpu|gpu] [-O0..3] [--emit=hir|mlir|llvm|
 funcy-opt input.mlir --<pass-name> ...        # uruchamianie pojedynczych passów (rozwój / testy)
 ```
 
-Błędy są zgłaszane jako diagnostyki MLIR w formacie `<location>: error: <message>`. Lokalizacja to ścieżka w JSON-ie do błędnego węzła HIR (a gdy frontend zacznie ją podawać — także pozycja w kodzie źródłowym).
+Błędy są raportowane w postaci diagnostyk MLIR w formacie `<location>: error: <message>`, gdzie lokalizacją jest ścieżka JSON do błędnego węzła HIR (a w przyszłości, gdy frontend zacznie ją dostarczać, również pozycja w kodzie źródłowym).
 
 ### 1.6 Interfejsy zewnętrzne
 
-| Interfejs            | Standard / format                                                       |
-| :------------------- | :---------------------------------------------------------------------- |
-| Wejście              | HIR jako JSON, opisany w `ir-design.md`                                 |
-| Format pośredni      | MLIR w formie tekstowej / bytecode, LLVM IR                             |
-| Wyjście              | pliki obiektowe ELF i pliki wykonywalne (Linux x86-64)                  |
-| Kod GPU              | NVIDIA PTX / cubin przez NVVM, cel wybierany wersją SM                  |
-| ABI runtime          | C ABI (`extern "C"`, typy o stałej szerokości)                          |
-| Układ tensorów       | układ deskryptora memref z MLIR, wspólny dla kerneli i runtime          |
-| Testy                | LLVM `lit` + `FileCheck`, GoogleTest dla testów jednostkowych           |
+| Interfejs              | Standard / format                                                       |
+| :--------------------- | :---------------------------------------------------------------------- |
+| Wejście                | HIR w formacie JSON, opisany w `ir-design.md`                           |
+| Reprezentacja pośrednia | MLIR w formacie tekstowym / bytecode, LLVM IR                          |
+| Wyjście                | pliki obiektowe ELF i pliki wykonywalne (Linux x86-64)                  |
+| Kod GPU                | NVIDIA PTX / cubin generowany przez NVVM, cel określany wersją SM       |
+| ABI runtime            | C ABI (`extern "C"`, typy o stałej szerokości)                          |
+| Układ pamięci tensorów | układ deskryptora memref z MLIR, wspólny dla kerneli i runtime          |
+| Testy                  | LLVM `lit` + `FileCheck`, GoogleTest dla testów jednostkowych           |
 
 ---
 
@@ -180,21 +178,21 @@ Błędy są zgłaszane jako diagnostyki MLIR w formacie `<location>: error: <mes
 
 | Moduł / komponent             | Wybrana technologia                         | Rozważane alternatywy                          | Uzasadnienie i kompromisy                                                                                                                                                                                       |
 | :---------------------------- | :------------------------------------------ | :--------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **IR / infrastruktura kompilatora** | **MLIR (przypięta wersja LLVM)**      | Bezpośrednie generowanie LLVM IR, TVM, XLA/StableHLO | IR wielopoziomowe: jedna infrastruktura do optymalizacji funkcyjnych, fuzji tensorów (`linalg`), bufferization i generowania kodu na CPU i GPU. Koszt: trudna nauka, niestabilne API C++ (dlatego wersja jest przypięta). |
-| **Język implementacji**       | **C++17/20**                                | Rust (z bindingami do C API MLIR)              | Tylko API C++ w MLIR jest kompletne (ODS/TableGen, przepisywanie wzorców, infrastruktura passów). Frontend zostaje w Ruście; granica w postaci JSON-a rozdziela obie części.                                    |
-| **Własny dialekt**            | **dialekt `funcy` (ODS / TableGen)**        | Bezpośredni import do `func`/`arith`           | Leniwość, częściowa aplikacja, ADT i efekty są zapisane jawnie, więc optymalizacje działają na IR zamiast odkrywać te własności na nowo. Koszt: własne operacje, weryfikatory i konwersje do utrzymania.          |
-| **Operacje na tensorach**     | **`linalg` + `tensor`**                     | Ręcznie pisane kernele, wywołania BLAS         | Gotowe w MLIR element-wise fusion, tiling i wektoryzacja; zfuzjowane DAG-i to główne spodziewane przyspieszenie.                                                                                                |
-| **Generowanie kodu CPU**      | **`vector` z MLIR do LLVM (AVX-512)**       | Tylko automatyczna wektoryzacja LLVM           | Jawna wektoryzacja dopasowana do kształtów; wersja skalarna zostaje do porównań.                                                                                                                                |
-| **Generowanie kodu GPU**      | **`gpu` z MLIR + NVVM (CUDA)**              | Triton, ręcznie pisana CUDA, ROCm              | Ten sam potok co dla CPU aż do `linalg`; dostępny sprzęt to NVIDIA (RTX 4050). Innych producentów można dodać jako osobne ścieżki loweringu.                                                                     |
-| **Format przekazania (handoff)** | **JSON**                                 | Protocol Buffers, bytecode MLIR, FlatBuffers   | Czytelny dla człowieka, łatwy do wygenerowania w Ruście (`serde`) i do debugowania. Koszt: wolniejsze parsowanie, bez znaczenia przy spodziewanych rozmiarach programów.                                        |
-| **Biblioteka runtime**        | **C/C++ z C ABI, bez zależności od MLIR**   | Interpreter, zarządzany runtime                | Mała i przenośna; wywoływana bezpośrednio z wygenerowanego kodu; korzysta z wrapperów CUDA runtime z MLIR.                                                                                                      |
-| **Budowanie i testy**         | **CMake + lit/FileCheck + GoogleTest**      | Bazel, własne skrypty testowe                  | Standard w projektach MLIR spoza głównego drzewa; każdy pass jest testowany osobno na plikach `.mlir`.                                                                                                          |
+| **IR / infrastruktura kompilatora** | **MLIR (ustalona wersja LLVM)**       | Bezpośrednie generowanie LLVM IR, TVM, XLA/StableHLO | Wielopoziomowa reprezentacja pośrednia: jedna infrastruktura dla optymalizacji funkcyjnych, fuzji operacji tensorowych (`linalg`), bufferization oraz generowania kodu na CPU i GPU. Koszt: wysoki próg wejścia i niestabilne API C++ (stąd ustalona wersja). |
+| **Język implementacji**       | **C++17/20**                                | Rust (z bindingami do C API MLIR)              | Jedynie API C++ MLIR jest kompletne (ODS/TableGen, przepisywanie wzorców, infrastruktura passów). Frontend pozostaje w języku Rust, a granica w postaci formatu JSON rozdziela obie części.                    |
+| **Własny dialekt**            | **dialekt `funcy` (ODS / TableGen)**        | Bezpośredni import do `func`/`arith`           | Leniwość, częściowa aplikacja, typy ADT i efekty pozostają jawne, dzięki czemu optymalizacje operują bezpośrednio na IR, bez konieczności ponownego wyprowadzania tych własności. Koszt: konieczność utrzymania własnych operacji, weryfikatorów i konwersji. |
+| **Operacje tensorowe**        | **`linalg` + `tensor`**                     | Kernele pisane ręcznie, wywołania BLAS         | Dostępne w MLIR element-wise fusion, tiling i wektoryzacja; fuzja grafów DAG jest głównym źródłem oczekiwanego przyspieszenia.                                                                                 |
+| **Generowanie kodu CPU**      | **`vector` z MLIR do LLVM (AVX-512)**       | Wyłącznie automatyczna wektoryzacja LLVM       | Jawna wektoryzacja specjalizowana względem kształtów; wersja skalarna jest utrzymywana w celach porównawczych.                                                                                                   |
+| **Generowanie kodu GPU**      | **`gpu` z MLIR + NVVM (CUDA)**              | Triton, CUDA pisana ręcznie, ROCm              | Potok wspólny ze ścieżką CPU aż do poziomu `linalg`; dostępny sprzęt to NVIDIA (RTX 4050). Obsługa innych producentów może zostać dodana w postaci odrębnych ścieżek loweringu.                                 |
+| **Format przekazania (handoff)** | **JSON**                                 | Protocol Buffers, bytecode MLIR, FlatBuffers   | Format czytelny dla człowieka, łatwy do generowania w języku Rust (`serde`) i do debugowania. Koszt: wolniejsze parsowanie, nieistotne przy przewidywanych rozmiarach programów.                                |
+| **Biblioteka runtime**        | **C/C++ z C ABI, bez zależności od MLIR**   | Interpreter, środowisko zarządzane             | Niewielka i przenośna; wywoływana bezpośrednio z wygenerowanego kodu; wykorzystuje wrappery CUDA runtime z MLIR.                                                                                               |
+| **Budowanie i testy**         | **CMake + lit/FileCheck + GoogleTest**      | Bazel, własne skrypty testowe                  | Standard w projektach MLIR rozwijanych poza głównym repozytorium; każdy pass jest testowany niezależnie na plikach `.mlir`.                                                                                     |
 
 ---
 
 ## 3. Kontrakt IR
 
-Kontrakt wejściowy (handoff IR) jest opisany w `ir-design.md`. ABI runtime zostanie zdefiniowane w jednym nagłówku C, `funcy_rt.h` (planowany, jeszcze go nie ma w repozytorium).
+Kontrakt wejściowy (handoff IR) został opisany w `ir-design.md`. ABI runtime zostanie zdefiniowane w pojedynczym nagłówku C, `funcy_rt.h` (planowanym, jeszcze nieobecnym w repozytorium).
 
 ---
 

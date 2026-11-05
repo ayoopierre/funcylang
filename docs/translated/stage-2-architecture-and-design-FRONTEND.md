@@ -6,68 +6,68 @@
 
 ### 1.1 Frontend
 
-Frontend kompilatora przetwarza program źródłowy i przygotowuje go do dalszej pracy w backendzie. Jego główne zadania to:
+Frontend kompilatora odpowiada za przetworzenie programu źródłowego i przygotowanie go do dalszej kompilacji przez backend. Do jego głównych zadań należą:
 - parsowanie kodu źródłowego,
-- sprawdzanie typów (w tym sprawdzanie kształtów tensorów — tensor shapes),
-- optymalizacje i przekształcenia typowe dla języków funkcyjnych,
-- wygenerowanie reprezentacji pośredniej (IR), którą dostanie backend.
+- sprawdzanie typów (w tym weryfikacja kształtów tensorów — tensor shapes),
+- stosowanie optymalizacji i przekształceń charakterystycznych dla języków funkcyjnych,
+- generowanie reprezentacji pośredniej (IR) przekazywanej do backendu.
 
-Frontend składa się z trzech głównych etapów: parsowania, sprawdzania typów i optymalizacji.
+Frontend składa się z trzech głównych etapów: parsowania, sprawdzania typów oraz optymalizacji.
 
 #### Parsowanie
 
-Parser zamienia kod źródłowy na abstrakcyjne drzewo składni (AST), które opisuje strukturę programu.
+Parser przekształca kod źródłowy w abstrakcyjne drzewo składni (AST), które odzwierciedla strukturę składniową programu.
 
-Na tym etapie wykrywane są błędy składni i zgłaszane użytkownikowi. Gotowe AST trafia do etapu sprawdzania typów.
+Na tym etapie wykrywane są błędy składniowe, które następnie zgłaszane są użytkownikowi. Otrzymane drzewo AST stanowi wejście etapu sprawdzania typów.
 
 #### Sprawdzanie typów (type checking)
 
-Ten etap sprawdza, czy program jest poprawny znaczeniowo (semantycznie), i zamienia AST na reprezentację pośrednią, wygodną do dalszego przetwarzania.
+Etap sprawdzania typów odpowiada za weryfikację poprawności semantycznej programu oraz przekształcenie drzewa AST w reprezentację pośrednią odpowiednią do dalszego przetwarzania.
 
-Składa się z kilku kroków:
+Etap ten obejmuje następujące kroki:
 
-1. **AST do Typed Intermediate Representation (TIR):** zamiana AST na TIR. Przy okazji sprawdzamy, czy użyte identyfikatory istnieją, i nadajemy im unikalne wewnętrzne ID. Dzięki temu kolejne etapy odróżniają różne deklaracje, nawet jeśli mają tę samą nazwę.
+1. **AST do Typed Intermediate Representation (TIR):** przekształcenie drzewa AST w reprezentację TIR, połączone ze sprawdzeniem istnienia przywoływanych identyfikatorów i nadaniem im unikalnych identyfikatorów wewnętrznych. Pozwala to kolejnym etapom rozróżniać deklaracje, nawet jeśli mają one tę samą nazwę.
 
-2. **Kind checking:** sprawdzanie poprawności wyrażeń typowych oraz deklaracji klas typów (type classes), deklaracji typów i definicji typów danych (datatypes).
+2. **Kind checking:** weryfikacja poprawności wyrażeń typowych oraz deklaracji klas typów (type classes), deklaracji typów i definicji typów danych.
 
-3. **Type checking:** sprawdzanie ciał funkcji, wyznaczanie typów tam, gdzie trzeba (inferencja), i weryfikacja typów podanych jawnie. Tu też sprawdzamy kształty tensorów, żeby operacje na tensorach działały na zgodnych wymiarach.
+3. **Type checking:** sprawdzanie ciał funkcji, inferencja typów tam, gdzie jest to konieczne, oraz weryfikacja typów zadeklarowanych jawnie. Krok ten obejmuje również sprawdzanie kształtów tensorów, co gwarantuje, że operacje tensorowe są wykonywane na zgodnych wymiarach.
 
-4. **Dictionary passing transformation:** wywołania funkcji z klas typów są zamieniane na zwykłe wywołania funkcji metodą przekazywania słowników (dictionary passing). Ograniczenia klas typów są zapisane jawnie jako słowniki z implementacjami metod danej klasy.
+4. **Dictionary passing transformation:** przekształcenie wywołań funkcji należących do klas typów w zwykłe wywołania funkcji z wykorzystaniem techniki przekazywania słowników (dictionary passing). Ograniczenia klas typów są reprezentowane jawnie za pomocą słowników zawierających odpowiednie implementacje metod danej klasy.
 
-5. **Type erasure:** zamiana TIR na IR bez typów (type-stripped IR). Usuwamy informacje o typach, których kolejne etapy już nie potrzebują. Wynikiem jest prostsza reprezentacja do optymalizacji.
+5. **Type erasure:** przekształcenie reprezentacji TIR w reprezentację pośrednią pozbawioną typów (type-stripped IR). Usuwane są informacje o typach, które nie są już potrzebne na dalszych etapach kompilacji, co daje prostszą reprezentację na potrzeby optymalizacji.
 
-Zarówno kind checking, jak i type checking używają algorytmów opartych na systemie typów Hindleya–Milnera, rozszerzonym o obsługę typów tensorowych.
+Zarówno kind checking, jak i type checking wykorzystują algorytmy oparte na systemie typów Hindleya–Milnera, rozszerzonym o obsługę typów tensorowych.
 
 #### Optymalizacje
 
-Etap optymalizacji działa na IR bez typów. Wykonuje przekształcenia, które poprawiają wynikowy program i przygotowują go dla backendu.
+Etap optymalizacji operuje na reprezentacji pośredniej pozbawionej typów i stosuje przekształcenia, których celem jest ulepszenie wynikowego programu oraz przygotowanie go dla backendu.
 
-Zaimplementowane optymalizacje i przekształcenia:
+Zaimplementowane optymalizacje i przekształcenia programu obejmują:
 
-- **Lambda lifting:** zamiana zagnieżdżonych funkcji i lambd na funkcje najwyższego poziomu (top-level). Zmienne przechwycone z otaczającego zakresu są przekazywane jawnie jako dodatkowe argumenty funkcji.
+- **Lambda lifting:** przekształcenie zagnieżdżonych definicji funkcji i lambd w funkcje najwyższego poziomu (top-level). Zmienne przechwycone z otaczającego zakresu są przekazywane jawnie jako dodatkowe argumenty funkcji.
 
-- **Usage and strictness analysis:** analiza tego, jak używane są wyrażenia i argumenty funkcji, w tym czy na pewno trzeba je obliczyć. Wyniki pomagają kolejnym przekształceniom podejmować lepsze decyzje optymalizacyjne.
+- **Usage and strictness analysis:** analiza sposobu użycia wyrażeń i argumentów funkcji, w tym ustalenie, czy ich obliczenie jest wymagane. Wyniki analizy mogą być wykorzystywane przez kolejne przekształcenia do podejmowania trafniejszych decyzji optymalizacyjnych.
 
-- **Function inlining:** zastępowanie wywołań funkcji ich ciałami. Może to usunąć koszt wywołania i otworzyć drogę do kolejnych optymalizacji.
+- **Function inlining:** zastępowanie wywołań funkcji ich ciałami, co może wyeliminować narzut związany z wywołaniem i umożliwić zastosowanie dalszych optymalizacji.
 
-- **Dead code elimination:** usuwanie wyrażeń i definicji, które nie wpływają na widoczne zachowanie programu.
+- **Dead code elimination:** usuwanie wyrażeń i definicji, które nie mają wpływu na obserwowalne zachowanie programu.
 
-Po wykonaniu wszystkich przekształceń IR jest zapisywane (serializowane) do formatu JSON i przekazywane do backendu.
+Po zastosowaniu wszystkich przekształceń wynikowa reprezentacja pośrednia jest serializowana do formatu JSON i przekazywana do backendu.
 
 
 ---
 
 ## 2. Uzasadnienie wyboru technologii
 
-| Moduł / komponent | Wybrana technologia | Rozważane alternatywy                          | Uzasadnienie i kompromisy                                                  |
-| ----------------- | ------------------- | ---------------------------------------------- | -------------------------------------------------------------------------- |
-| **Parser**        | **lalrpop**         | Ręczna implementacja (recursive descent)       | Łatwiejsza implementacja i utrzymanie, możliwie lepsza wydajność           |
+| Moduł / komponent | Wybrana technologia | Rozważane alternatywy                          | Uzasadnienie i kompromisy                                                              |
+| ----------------- | ------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| **Parser**        | **lalrpop**         | Implementacja ręczna (recursive descent)       | Łatwość implementacji i utrzymania; implementacja ręczna mogłaby zapewnić wyższą wydajność |
 
 ---
 
 ## 3. Kontrakt IR
 
-opisany w `ir-design.md`
+Opisany w `ir-design.md`.
 
 ---
 
