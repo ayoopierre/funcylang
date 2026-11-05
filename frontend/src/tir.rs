@@ -6,12 +6,6 @@ use std::iter::zip;
 use crate::ast;
 use crate::err::CompileError;
 
-struct Func {
-    args: Vec<Pat>,
-    body: Expr,
-    typ: Option<PolyType>,
-}
-
 struct TypeDecl {
     kind: Kind,
     nwtp: bool,
@@ -67,12 +61,42 @@ enum BaseType {
     Never(TypeVar),
 }
 
-struct Expr {
-
+struct Func {
+    args: Vec<LclVar>,
+    body: Expr,
 }
 
-struct Pat {
+enum Expr {
+    Fun(String),
+    Lcl(LclVar),
+    Blt(String),
 
+    App(Box<Expr>, Box<Expr>),
+    Let(Pat, Box<Expr>, Box<Expr>),
+    Letrec(LclVar, Box<Expr>, Box<Expr>),
+    Match(Box<Expr>, Vec<(Pat, Expr)>),
+    If(Box<Expr>, Box<Expr>, Box<Expr>),
+    Lam(Vec<LclVar>, Box<Expr>),
+    Tpl(Vec<Expr>),
+
+    Int(i32),
+    Float(f64),
+    Char(char),
+    Unit,
+    Nil,
+    True,
+    False,
+    World,
+    Error,
+}
+
+enum Pat {
+    Lcl(Option<LclVar>),
+    Ctr(String, Vec<Option<LclVar>>),
+    Tpl(Vec<Option<LclVar>>),
+    Cons(Option<LclVar>, Option<LclVar>),
+    Nil,
+    Unit,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -81,32 +105,45 @@ struct KindVar(u64);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct TypeVar(u64);
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct LclVar(u64);
+
 struct Context {
     aliases: HashMap<String, TypeAlias>,
     types: HashMap<String, TypeDecl>,
+    ctrsmap: HashMap<String, (Type, Vec<Type>, usize, bool)>,
     classes: HashMap<String, Class>,
     functypes: HashMap<String, Option<PolyType>>,
+    funcs: Vec<(String, Func)>,
 
     varmap: HashMap<String, (TypeVar, Kind, bool)>,
+    lclstack: Vec<(String, LclVar)>,
+
     currtype: u64,
     currkind: u64,
+    currlcl: u64,
 }
 
 pub fn typecheck(prog: &ast::Program) -> Result<(), CompileError> {
     let mut ctx = Context {
         aliases: HashMap::new(),
         types: HashMap::new(),
+        ctrsmap: HashMap::new(),
         classes: HashMap::new(),
         functypes: HashMap::new(),
+        funcs: Vec::new(),
         varmap: HashMap::new(),
+        lclstack: Vec::new(),
         currtype: 0,
         currkind: 0,
+        currlcl: 0,
     };
 
     ctx.load_typeconstrs(prog)?;
     ctx.load_classes(prog)?;
     ctx.load_instances(prog)?;
     ctx.load_typedecls(prog)?;
+    ctx.load_funcs(prog)?;
 
     println!();
     for (name, typ) in ctx.functypes.iter() {
@@ -122,6 +159,20 @@ pub fn typecheck(prog: &ast::Program) -> Result<(), CompileError> {
 
 impl Context {
     fn load_typeconstrs(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
+        let constyp =
+            Type { base: BaseType::Func, args: vec![
+                Type { base: BaseType::Var(TypeVar(1)), args: vec![] },
+                Type { base: BaseType::Func, args: vec![
+                    Type { base: BaseType::List, args: vec![
+                        Type { base: BaseType::Var(TypeVar(1)), args: vec![] },
+                    ] },
+                    Type { base: BaseType::List, args: vec![
+                        Type { base: BaseType::Var(TypeVar(1)), args: vec![] },
+                    ] },
+                ] },
+            ] };
+        self.functypes.insert(":".into(), Some(PolyType { typ: constyp, quants: vec![] }));
+
         let mut typenames = HashSet::new();
         for constr in prog.typeconstrs.iter() {
             match constr {
@@ -169,17 +220,20 @@ impl Context {
                     println!("{} :: {}", data.name, ktype);
                     self.types.get_mut(&data.name).unwrap().kind = ktype;
 
-                    let tout = Type {
+                    let refut = ctrs.len() > 1;
+                    let tdata = Type {
                         base: BaseType::Decl(data.name.clone()),
                         args: targs,
                     };
-                    for ast::Ctr(ctr, fields) in ctrs.iter() {
-                        let mut tout = tout.clone();
+                    for (i, ast::Ctr(ctr, fields)) in ctrs.iter().enumerate() {
+                        let mut tout = tdata.clone();
+                        let mut tfields = Vec::new();
                         for field in fields.iter().rev() {
-                            let tin = self.load_type(field, true)?;
+                            let tfield = self.load_type(field, true)?;
+                            tfields.push(tfield.clone());
                             tout = Type {
                                 base: BaseType::Func,
-                                args: vec![tin, tout],
+                                args: vec![tfield, tout],
                             };
                         }
                         let polytyp = PolyType {
@@ -189,6 +243,8 @@ impl Context {
                         if self.functypes.insert(ctr.name.clone(), Some(polytyp)).is_some() {
                             return Err(CompileError::FuncExists(ctr.loc, ctr.name.clone()));
                         }
+                        tfields.reverse(); // TODO maybe not??
+                        self.ctrsmap.insert(ctr.name.clone(), (tdata.clone(), tfields, i, refut));
                     }
                 }
                 ast::TypeConstr::Nwtp(nwtp) => {
@@ -216,14 +272,14 @@ impl Context {
                     println!("{} :: {}", nwtp.name, ktype);
                     self.types.insert(nwtp.name.clone(), TypeDecl { kind: ktype, nwtp: true });
 
-                    let mut tout = Type {
+                    let tnwtp = Type {
                         base: BaseType::Decl(nwtp.name.clone()),
                         args: targs,
                     };
-                    let tin = self.load_type(field, true)?;
-                    tout = Type {
+                    let tfield = self.load_type(field, true)?;
+                    let tout = Type {
                         base: BaseType::Func,
-                        args: vec![tin, tout],
+                        args: vec![tfield.clone(), tnwtp.clone()],
                     };
                     let polytyp = PolyType {
                         typ: tout,
@@ -232,6 +288,7 @@ impl Context {
                     if self.functypes.insert(ctr.name.clone(), Some(polytyp)).is_some() {
                         return Err(CompileError::FuncExists(ctr.loc, ctr.name.clone()));
                     }
+                    self.ctrsmap.insert(ctr.name.clone(), (tnwtp, vec![tfield], 0, false));
                 }
                 ast::TypeConstr::Alias(alias) => {
                     let ast::AliasDecl(alias, args, body) = alias;
@@ -383,6 +440,220 @@ impl Context {
         Ok(())
     }
 
+    fn load_funcs(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
+        for func in prog.funcdecls.iter() {
+            let ast::FuncDecl(ident, args, body) = func;
+
+            let mut patargs = Vec::new();
+            let mut num = 0;
+            for pat in args.iter() {
+                patargs.push(self.load_pat(pat, &mut num, true)?);
+            }
+            let mut body = self.load_expr(body)?;
+            self.lclstack_pop(num);
+
+            let mut args = Vec::new();
+            for pat in patargs.into_iter().rev() {
+                if let Pat::Lcl(var) = pat {
+                    if let Some(var) = var {
+                        args.push(var);
+                    } else {
+                        args.push(self.next_lclvar());
+                    }
+                } else {
+                    let var = self.next_lclvar();
+                    args.push(var);
+                    body = Expr::Let(pat, Expr::Lcl(var).into(), body.into());
+                }
+            }
+            args.reverse();
+
+            let func = Func { args, body };
+
+            // TODO typecheck
+
+            self.funcs.push((ident.name.clone(), func));
+        }
+        Ok(())
+    }
+
+    fn load_expr(&mut self, expr: &ast::Expr) -> Result<Expr, CompileError> {
+        match expr {
+            ast::Expr::Var(ident) => {
+                if let Some(var) = self.lclstack_get(ident) {
+                    Ok(Expr::Lcl(var))
+                } else if self.functypes.contains_key(&ident.name) {
+                    Ok(Expr::Fun(ident.name.clone()))
+                } else {
+                    Err(CompileError::LocalNotFound(ident.loc, ident.name.clone()))
+                }
+            }
+            ast::Expr::Let(pat, bind, body) => {
+                let bind = self.load_expr(bind)?.into();
+                let mut num = 0;
+                let pat = self.load_pat(pat, &mut num, true)?;
+                let body = self.load_expr(body)?.into();
+                self.lclstack_pop(num);
+                Ok(Expr::Let(pat, bind, body))
+            }
+            ast::Expr::Letrec(ident, bind, body) => {
+                let var = self.lclstack_push(ident);
+                let bind = self.load_expr(bind)?.into();
+                let body = self.load_expr(body)?.into();
+                self.lclstack_pop(1);
+                Ok(Expr::Letrec(var, bind, body))
+            }
+            ast::Expr::Match(scrut, alts) => {
+                let scrut = self.load_expr(scrut)?.into();
+                let mut newalts = Vec::new();
+                for (pat, body) in alts.iter() {
+                    let mut num = 0;
+                    let pat = self.load_pat(pat, &mut num, false)?;
+                    let body = self.load_expr(body)?;
+                    self.lclstack_pop(num);
+                    newalts.push((pat, body));
+                }
+                Ok(Expr::Match(scrut, newalts))
+            }
+            ast::Expr::Lam(args, body) => {
+                let mut patargs = Vec::new();
+                let mut num = 0;
+                for pat in args.iter() {
+                    patargs.push(self.load_pat(pat, &mut num, true)?);
+                }
+                let mut body = self.load_expr(body)?.into();
+                self.lclstack_pop(num);
+
+                let mut args = Vec::new();
+                for pat in patargs.into_iter().rev() {
+                    if let Pat::Lcl(var) = pat {
+                        if let Some(var) = var {
+                            args.push(var);
+                        } else {
+                            args.push(self.next_lclvar());
+                        }
+                    } else {
+                        let var = self.next_lclvar();
+                        args.push(var);
+                        body = Expr::Let(pat, Expr::Lcl(var).into(), body).into();
+                    }
+                }
+                args.reverse();
+                Ok(Expr::Lam(args, body))
+            }
+            ast::Expr::If(cond, then, els) => {
+                let cond = self.load_expr(cond)?.into();
+                let then = self.load_expr(then)?.into();
+                let els = self.load_expr(els)?.into();
+                Ok(Expr::If(cond, then, els))
+            }
+            ast::Expr::App(fun, arg) => {
+                let fun = self.load_expr(fun)?.into();
+                let arg = self.load_expr(arg)?.into();
+                Ok(Expr::App(fun, arg))
+            }
+            ast::Expr::Tpl(fields) => {
+                let mut newfields = Vec::new();
+                for field in fields.iter() {
+                    let field = self.load_expr(field)?;
+                    newfields.push(field);
+                }
+                Ok(Expr::Tpl(newfields))
+            }
+            ast::Expr::Int(i) => Ok(Expr::Int(*i)),
+            ast::Expr::Float(f) => Ok(Expr::Float(*f)),
+            ast::Expr::Char(c) => Ok(Expr::Char(*c)),
+            ast::Expr::Unit => Ok(Expr::Unit),
+            ast::Expr::Nil => Ok(Expr::Nil),
+            ast::Expr::True => Ok(Expr::True),
+            ast::Expr::False => Ok(Expr::False),
+            ast::Expr::World => Ok(Expr::World),
+            ast::Expr::Error => Ok(Expr::Error),
+            ast::Expr::Blt(blt) => Ok(Expr::Blt(blt.clone())),
+            ast::Expr::Ops(..) => unreachable!(),
+        }
+    }
+
+    fn load_pat(&mut self, pat: &ast::Pat, num: &mut usize, irrefut: bool) -> Result<Pat, CompileError> {
+        match &pat.typ {
+            ast::Patt::Var(ident) => {
+                if ident.name == "_" {
+                    Ok(Pat::Lcl(None))
+                } else if let Some((_, fields, _, refut)) = self.ctrsmap.get(&ident.name) {
+                    if fields.len() != 0 {
+                        return Err(CompileError::PatArity(pat.loc, fields.len()));
+                    }
+                    if irrefut && *refut {
+                        return Err(CompileError::PatRefut(pat.loc));
+                    }
+                    Ok(Pat::Ctr(ident.name.clone(), vec![]))
+                } else {
+                    *num += 1;
+                    Ok(Pat::Lcl(Some(self.lclstack_push(ident))))
+                }
+            }
+            ast::Patt::Ctr(ctr, idents) => {
+                if let Some((_, fields, _, refut)) = self.ctrsmap.get(&ctr.name) {
+                    if fields.len() != idents.len() {
+                        return Err(CompileError::PatArity(pat.loc, fields.len()));
+                    }
+                    if irrefut && *refut {
+                        return Err(CompileError::PatRefut(pat.loc));
+                    }
+                } else {
+                    return Err(CompileError::CtrNotFound(ctr.loc, ctr.name.clone()));
+                }
+                let mut lcls = Vec::new();
+                for ident in idents.iter() {
+                    if ident.name == "_" {
+                        lcls.push(None);
+                    } else {
+                        *num += 1;
+                        lcls.push(Some(self.lclstack_push(ident)));
+                    }
+                }
+                Ok(Pat::Ctr(ctr.name.clone(), lcls))
+            }
+            ast::Patt::Cons(x, xs) => {
+                if irrefut {
+                    return Err(CompileError::PatRefut(pat.loc));
+                }
+                let x = if x.name == "_" {
+                    None
+                } else {
+                    *num += 1;
+                    Some(self.lclstack_push(x))
+                };
+                let xs = if xs.name == "_" {
+                    None
+                } else {
+                    *num += 1;
+                    Some(self.lclstack_push(xs))
+                };
+                Ok(Pat::Cons(x, xs))
+            }
+            ast::Patt::Nil => {
+                if irrefut {
+                    return Err(CompileError::PatRefut(pat.loc));
+                }
+                Ok(Pat::Nil)
+            }
+            ast::Patt::Tpl(idents) => {
+                let mut lcls = Vec::new();
+                for ident in idents.iter() {
+                    if ident.name == "_" {
+                        lcls.push(None);
+                    } else {
+                        *num += 1;
+                        lcls.push(Some(self.lclstack_push(ident)));
+                    }
+                }
+                Ok(Pat::Tpl(lcls))
+            }
+            ast::Patt::Unit => Ok(Pat::Unit),
+        }
+    }
+
     fn infer_kind(&mut self, constraints: &mut VecDeque<(Kind, Kind)>, typ: &ast::Type, strict: bool, genr: bool) -> Result<Kind, CompileError> {
         let ast::Type(base, args, _) = typ;
         let kleft = self.kindof(base, strict, genr)?;
@@ -454,13 +725,15 @@ impl Context {
     }
 
     fn load_type(&mut self, typ: &ast::Type, strict: bool) -> Result<Type, CompileError> {
-        let ast::Type(astbase, astargs, loc) = typ;
+        let ast::Type(astbase, astargs, _) = typ;
 
+        let mut aliasloc = None;
         let mut base = match astbase {
             ast::BaseType::Var(ident) => {
                 if self.types.contains_key(&ident.name) {
                     BaseType::Decl(ident.name.clone())
                 } else if self.aliases.contains_key(&ident.name) {
+                    aliasloc = Some(ident.loc);
                     BaseType::Decl(ident.name.clone())
                 } else {
                     if strict {
@@ -493,7 +766,7 @@ impl Context {
         if let BaseType::Decl(name) = &base {
             if let Some(TypeAlias { args: vars, body, .. }) = self.aliases.get(name) {
                 if args.len() < vars.len() {
-                    return Err(CompileError::AliasArity(*loc, name.clone()));
+                    return Err(CompileError::AliasArity(aliasloc.unwrap(), name.clone()));
                 }
                 let mut rest = args.split_off(vars.len());
                 let mut body = body.clone();
@@ -545,6 +818,26 @@ impl Context {
         self.varmap.retain(|_, (_, _, keep)| *keep);
     }
 
+    fn lclstack_push(&mut self, ident: &ast::Ident) -> LclVar {
+        let var = self.next_lclvar();
+        self.lclstack.push((ident.name.clone(), var));
+        var
+    }
+
+    fn lclstack_get(&mut self, ident: &ast::Ident) -> Option<LclVar> {
+        if let Some((_, var)) = self.lclstack.iter().rev().find(|(name, _)| name == &ident.name) {
+            Some(*var)
+        } else {
+            None
+        }
+    }
+
+    fn lclstack_pop(&mut self, num: usize) {
+        for _ in 0..num {
+            self.lclstack.pop();
+        }
+    }
+
     fn next_typevar(&mut self) -> TypeVar {
         self.currtype += 1;
         TypeVar(self.currtype)
@@ -553,6 +846,11 @@ impl Context {
     fn next_kindvar(&mut self) -> KindVar {
         self.currkind += 1;
         KindVar(self.currkind)
+    }
+
+    fn next_lclvar(&mut self) -> LclVar {
+        self.currlcl += 1;
+        LclVar(self.currlcl)
     }
 }
 
