@@ -22,19 +22,15 @@ pub struct Ident {
 pub struct FuncDecl(pub Ident, pub Vec<Pat>, pub Expr);
 
 #[derive(Clone, Debug)]
-pub struct Expr {
-    pub loc: Loc,
-    pub typ: Exprt,
-}
-
-#[derive(Clone, Debug)]
-pub enum Exprt {
+pub enum Expr {
+    Blt(String),
     Var(Ident),
     Int(i32),
     Float(f64),
     Char(char),
     App(Box<Expr>, Box<Expr>),
-    Let(Vec<(Pat, Expr)>, Box<Expr>),
+    Let(Pat, Box<Expr>, Box<Expr>),
+    Letrec(Ident, Box<Expr>, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     Match(Box<Expr>, Vec<(Pat, Expr)>),
     Lam(Vec<Pat>, Box<Expr>),
@@ -51,8 +47,8 @@ pub enum Exprt {
 
 #[derive(Clone, Debug)]
 pub struct Pat {
-    typ: Patt,
-    loc: Loc,
+    pub typ: Patt,
+    pub loc: Loc,
 }
 
 #[derive(Clone, Debug)]
@@ -149,62 +145,58 @@ impl Program {
 }
 
 impl Expr {
-    pub fn new(typ: Exprt, loc: Loc) -> Expr {
-        Expr { typ, loc }
-    }
-
     pub fn app(self, arg: Expr) -> Expr {
-        let sum = self.loc + arg.loc;
-        Expr::new(Exprt::App(self.into(), arg.into()), sum)
+        Expr::App(self.into(), arg.into())
     }
 
     pub fn op(mut self, op: Ident, other: Expr) -> Expr {
-        if let Exprt::Ops(_, ops) = &mut self.typ {
+        if let Expr::Ops(_, ops) = &mut self {
             ops.push_back((op, other));
             self
         } else {
-            let sum = self.loc + other.loc;
-            Expr::new(Exprt::Ops(self.into(), [(op, other)].into()), sum)
+            Expr::Ops(self.into(), [(op, other)].into())
         }
     }
 
     fn deinfix(&mut self, fixs: &Vec<(String, u32, Dir)>) -> Result<(), CompileError> {
-        match &mut self.typ {
-            Exprt::App(fun, arg) => {
+        match self {
+            Expr::App(fun, arg) => {
                 fun.deinfix(fixs)?;
                 arg.deinfix(fixs)?;
             }
-            Exprt::Let(binds, body) => {
-                for (_, bind) in binds.iter_mut() {
-                    bind.deinfix(fixs)?;
-                }
+            Expr::Let(_, bind, body) => {
+                bind.deinfix(fixs)?;
                 body.deinfix(fixs)?;
             }
-            Exprt::If(cond, then, els) => {
+            Expr::Letrec(_, bind, body) => {
+                bind.deinfix(fixs)?;
+                body.deinfix(fixs)?;
+            }
+            Expr::If(cond, then, els) => {
                 cond.deinfix(fixs)?;
                 then.deinfix(fixs)?;
                 els.deinfix(fixs)?;
             }
-            Exprt::Match(scrut, alts) => {
+            Expr::Match(scrut, alts) => {
                 scrut.deinfix(fixs)?;
                 for (_, alt) in alts.iter_mut() {
                     alt.deinfix(fixs)?;
                 }
             }
-            Exprt::Lam(_, body) => {
+            Expr::Lam(_, body) => {
                 body.deinfix(fixs)?;
             }
-            Exprt::Tpl(fields) => {
+            Expr::Tpl(fields) => {
                 for field in fields.iter_mut() {
                     field.deinfix(fixs)?;
                 }
             }
-            Exprt::Ops(first, rest) => {
+            Expr::Ops(first, rest) => {
                 first.deinfix(fixs)?;
                 for (_, expr) in rest.iter_mut() {
                     expr.deinfix(fixs)?;
                 }
-                if let Exprt::Ops(first, mut rest) = std::mem::replace(&mut self.typ, Exprt::Unit) {
+                if let Expr::Ops(first, mut rest) = std::mem::replace(self, Expr::Unit) {
                     *self = parse_prec(*first, &mut rest, 0, fixs)?;
                 } else {
                     unreachable!();
@@ -230,8 +222,7 @@ fn parse_prec(mut lhs: Expr, rest: &mut VecDeque<(Ident, Expr)>, min_prec: u32, 
             break;
         }
         let (op, mut rhs) = rest.pop_front().unwrap();
-        let loc = op.loc;
-        let op = Expr::new(Exprt::Var(op), loc);
+        let op = Expr::Var(op);
         let op_prec = *prec;
         while let Some((op, _)) = rest.front() {
             let (_, prec, dir) = fixs.iter().find(|(name, _, _)| name == &op.name)

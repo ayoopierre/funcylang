@@ -100,12 +100,19 @@ pub enum CompileError {
 
     AliasArity(Loc, String),
 
-    ClassNotFound(Loc, String),
     ClassExists(Loc, String),
+    ClassNotFound(Loc, String),
 
     TypeDeclared(Loc, String),
+
     FuncExists(Loc, String),
     FuncNotFound(Loc, String),
+
+    CtrNotFound(Loc, String),
+    PatArity(Loc, usize),
+    PatRefut(Loc),
+
+    LocalNotFound(Loc, String),
 
     Context(Loc, &'static str, Box<CompileError>),
 }
@@ -180,12 +187,12 @@ impl std::fmt::Display for CompileError {
                 writeln!(f, "{}", format!("type error: type alias '{}' not fully applied", name).red())?;
                 write!(f, "{}", loc)
             }
-            CompileError::ClassNotFound(loc, name) => {
-                writeln!(f, "{}", format!("parse error: type class '{}' not found", name).red())?;
-                write!(f, "{}", loc)
-            }
             CompileError::ClassExists(loc, name) => {
                 writeln!(f, "{}", format!("parse error: type class name '{}' already used", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::ClassNotFound(loc, name) => {
+                writeln!(f, "{}", format!("parse error: type class '{}' not found", name).red())?;
                 write!(f, "{}", loc)
             }
             CompileError::TypeDeclared(loc, name) => {
@@ -198,6 +205,22 @@ impl std::fmt::Display for CompileError {
             }
             CompileError::FuncNotFound(loc, name) => {
                 writeln!(f, "{}", format!("parse error: function '{}' not found", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::CtrNotFound(loc, name) => {
+                writeln!(f, "{}", format!("parse error: constructor with name '{}' not found", name).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::PatArity(loc, arity) => {
+                writeln!(f, "{}", format!("parse error: {} fields were expected in pattern", arity).red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::PatRefut(loc) => {
+                writeln!(f, "{}", "type error: not an irrefutable pattern".red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::LocalNotFound(loc, name) => {
+                writeln!(f, "{}", format!("parse error: local with name '{}' not found", name).red())?;
                 write!(f, "{}", loc)
             }
             CompileError::Context(loc, decl, e) => {
