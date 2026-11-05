@@ -114,6 +114,9 @@ pub enum CompileError {
 
     LocalNotFound(Loc, String),
 
+    TypeNotKnown(String),
+    Type(String),
+
     Context(Loc, &'static str, Box<CompileError>),
 }
 
@@ -222,6 +225,12 @@ impl std::fmt::Display for CompileError {
             CompileError::LocalNotFound(loc, name) => {
                 writeln!(f, "{}", format!("parse error: local with name '{}' not found", name).red())?;
                 write!(f, "{}", loc)
+            }
+            CompileError::TypeNotKnown(name) => {
+                writeln!(f, "{}", format!("type error: the type of function '{}' is not yet known", name).red())
+            }
+            CompileError::Type(msg) => {
+                writeln!(f, "{}", format!("type error: {}", msg).red())
             }
             CompileError::Context(loc, decl, e) => {
                 write!(f, "{}", e)?;

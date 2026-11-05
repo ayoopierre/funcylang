@@ -6,11 +6,13 @@ use std::iter::zip;
 use crate::ast;
 use crate::err::CompileError;
 
+#[derive(Clone, Debug)]
 struct TypeDecl {
     kind: Kind,
     nwtp: bool,
 }
 
+#[derive(Clone, Debug)]
 struct TypeAlias {
     kind: Kind,
     args: Vec<TypeVar>,
@@ -24,27 +26,28 @@ enum Kind {
     Arrow(Box<Kind>, Box<Kind>),
 }
 
+#[derive(Clone, Debug)]
 struct PolyType {
     quants: Vec<ClassQuant>,
     typ: Type,
 }
 
-struct ClassQuant {
-    cls: String,
-    typ: TypeVar,
-}
+#[derive(Clone, Debug)]
+struct ClassQuant(String, TypeVar);
 
+#[derive(Clone, Debug)]
 struct Class {
+    parents: HashSet<String>,
     kind: Kind,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 struct Type {
     base: BaseType,
     args: Vec<Type>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 enum BaseType {
     Var(TypeVar),
     Decl(String),
@@ -58,14 +61,15 @@ enum BaseType {
     Unit,
     World,
     File,
-    Never(TypeVar),
 }
 
+#[derive(Clone, Debug)]
 struct Func {
     args: Vec<LclVar>,
     body: Expr,
 }
 
+#[derive(Clone, Debug)]
 enum Expr {
     Fun(String),
     Lcl(LclVar),
@@ -90,6 +94,7 @@ enum Expr {
     Error,
 }
 
+#[derive(Clone, Debug)]
 enum Pat {
     Lcl(Option<LclVar>),
     Ctr(String, Vec<Option<LclVar>>),
@@ -102,10 +107,10 @@ enum Pat {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct KindVar(u64);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct TypeVar(u64);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct LclVar(u64);
 
 struct Context {
@@ -118,6 +123,7 @@ struct Context {
 
     varmap: HashMap<String, (TypeVar, Kind, bool)>,
     lclstack: Vec<(String, LclVar)>,
+    lclmap: HashMap<LclVar, Type>,
 
     currtype: u64,
     currkind: u64,
@@ -134,6 +140,7 @@ pub fn typecheck(prog: &ast::Program) -> Result<(), CompileError> {
         funcs: Vec::new(),
         varmap: HashMap::new(),
         lclstack: Vec::new(),
+        lclmap: HashMap::new(),
         currtype: 0,
         currkind: 0,
         currlcl: 0,
@@ -161,13 +168,13 @@ impl Context {
     fn load_typeconstrs(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
         let constyp =
             Type { base: BaseType::Func, args: vec![
-                Type { base: BaseType::Var(TypeVar(1)), args: vec![] },
+                Type { base: BaseType::Var(TypeVar(0)), args: vec![] },
                 Type { base: BaseType::Func, args: vec![
                     Type { base: BaseType::List, args: vec![
-                        Type { base: BaseType::Var(TypeVar(1)), args: vec![] },
+                        Type { base: BaseType::Var(TypeVar(0)), args: vec![] },
                     ] },
                     Type { base: BaseType::List, args: vec![
-                        Type { base: BaseType::Var(TypeVar(1)), args: vec![] },
+                        Type { base: BaseType::Var(TypeVar(0)), args: vec![] },
                     ] },
                 ] },
             ] };
@@ -329,14 +336,15 @@ impl Context {
 
             let (clsvar, mut kcls) = self.varmap_add(&var)?;
 
-            for ast::ClassQuant(cls, var) in quants.iter() {
-                let cls = self.classes.get(&cls.name)
-                    .ok_or(CompileError::ClassNotFound(cls.loc, cls.name.clone()))?;
+            let mut parents = HashSet::new();
+            for ast::ClassQuant(ident, var) in quants.iter() {
+                let cls = self.classes.get(&ident.name)
+                    .ok_or(CompileError::ClassNotFound(ident.loc, ident.name.clone()))?;
+                parents.insert(ident.name.clone());
                 let kcls = cls.kind.clone();
                 let (_, kvar) = self.varmap_get(&var)?;
                 constraints.push_back((kcls, kvar));
             }
-            // TODO save superclasses
 
             for ast::MethodDecl(_, tmethod) in methods.iter() {
                 let kmethod = self.infer_kind(&mut constraints, tmethod, false, false)?;
@@ -347,16 +355,13 @@ impl Context {
             KindSolver::new(constraints, Some(&mut kcls)).digest()
                 .map_err(|e| CompileError::Context(cls.loc, "class definition", e.into()))?;
             println!("{} {} :: {}", cls.name, var.name, kcls);
-            if self.classes.insert(cls.name.clone(), Class { kind: kcls }).is_some() {
+            if self.classes.insert(cls.name.clone(), Class { kind: kcls, parents }).is_some() {
                 return Err(CompileError::ClassExists(cls.loc, cls.name.clone()));
             }
 
             for ast::MethodDecl(method, tmethod) in methods.iter() {
                 let tmethod = self.load_type(tmethod, false)?;
-                let quant = ClassQuant {
-                    cls: cls.name.clone(),
-                    typ: clsvar,
-                };
+                let quant = ClassQuant(cls.name.clone(), clsvar);
                 let polytyp = PolyType {
                     typ: tmethod,
                     quants: vec![quant],
@@ -416,7 +421,7 @@ impl Context {
                     .ok_or(CompileError::ClassNotFound(ident.loc, ident.name.clone()))?;
                 let kcls = cls.kind.clone();
                 let (var, kvar) = self.varmap_put(&var, true);
-                quants.push(ClassQuant { cls: ident.name.clone(), typ: var });
+                quants.push(ClassQuant(ident.name.clone(), var));
                 constraints.push_back((kcls, kvar));
             }
 
@@ -443,6 +448,7 @@ impl Context {
     fn load_funcs(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
         for func in prog.funcdecls.iter() {
             let ast::FuncDecl(ident, args, body) = func;
+            let name = ident.name.clone();
 
             let mut patargs = Vec::new();
             let mut num = 0;
@@ -468,11 +474,50 @@ impl Context {
             }
             args.reverse();
 
+            let mut constraints = VecDeque::new();
+            let mut quants = Vec::new();
+            let mut targs = Vec::new();
+            for arg in args.iter() {
+                let targ = self.next_type();
+                self.lclmap_add(Some(*arg), targ.clone());
+                targs.push(targ);
+            }
+
+            let mut validate = true;
+            let mut tempfun = self.next_type();
+            let polytyp = self.functypes.get_mut(&name).unwrap();
+            if polytyp.is_none() {
+                validate = false;
+                for targ in targs.iter().rev() {
+                    tempfun = Type { base: BaseType::Func, args: vec![targ.clone(), tempfun] };
+                }
+                *polytyp = Some(PolyType { quants: vec![], typ: tempfun });
+            }
+
+            let mut tfun = self.infer_type(&body, &mut constraints, &mut quants, &name)
+                .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
+            for targ in targs.into_iter().rev() {
+                tfun = Type { base: BaseType::Func, args: vec![targ, tfun] };
+            }
+
+            TypeSolver::new(constraints, &mut tfun).digest()
+                .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
+
+            let polytyp = self.functypes.get_mut(&name).unwrap();
+            if validate {
+                let declared = &polytyp.as_ref().unwrap().typ;
+                let mut map = HashMap::new();
+                if !declared.subtype(&tfun, &mut map) {
+                    return Err(CompileError::Type(format!("declared type doesn't match inferred ({}) & ({})", declared, tfun)))
+                        .map_err(|e| CompileError::Context(ident.loc, "function", e.into()));
+                }
+            } else {
+                *polytyp = Some(PolyType { quants, typ: tfun });
+            }
+
             let func = Func { args, body };
-
-            // TODO typecheck
-
-            self.funcs.push((ident.name.clone(), func));
+            self.funcs.push((name, func));
+            self.lclmap.clear();
         }
         Ok(())
     }
@@ -506,12 +551,12 @@ impl Context {
             ast::Expr::Match(scrut, alts) => {
                 let scrut = self.load_expr(scrut)?.into();
                 let mut newalts = Vec::new();
-                for (pat, body) in alts.iter() {
+                for (pat, alt) in alts.iter() {
                     let mut num = 0;
                     let pat = self.load_pat(pat, &mut num, false)?;
-                    let body = self.load_expr(body)?;
+                    let alt = self.load_expr(alt)?;
                     self.lclstack_pop(num);
-                    newalts.push((pat, body));
+                    newalts.push((pat, alt));
                 }
                 Ok(Expr::Match(scrut, newalts))
             }
@@ -671,9 +716,13 @@ impl Context {
         match base {
             ast::BaseType::Var(ident) => {
                 if let Some(decl) = self.types.get(&ident.name) {
-                    Ok(decl.kind.clone())
+                    let mut kind = decl.kind.clone();
+                    kind.genr(self);
+                    Ok(kind)
                 } else if let Some(alias) = self.aliases.get(&ident.name) {
-                    Ok(alias.kind.clone())
+                    let mut kind = alias.kind.clone();
+                    kind.genr(self);
+                    Ok(kind)
                 } else  {
                     if strict {
                         let (_, kind) = self.varmap_get(&ident)?;
@@ -718,8 +767,165 @@ impl Context {
             ast::BaseType::File => {
                 Ok(Kind::Star)
             }
-            ast::BaseType::Never => {
-                Ok(Kind::Star)
+        }
+    }
+
+    fn infer_type(&mut self, expr: &Expr, constraints: &mut VecDeque<(Type, Type)>, quants: &mut Vec<ClassQuant>, curr: &str) -> Result<Type, CompileError> {
+        match expr {
+            Expr::Fun(name) => {
+                if let Some(polytyp) = self.functypes.get(name).unwrap().clone() {
+                    let PolyType { quants: mut pquants, typ: mut ptyp } = polytyp;
+                    if name == curr {
+                        Ok(ptyp)
+                    } else {
+                        let mut free = Vec::new();
+                        ptyp.free(&mut free);
+                        for var in free.into_iter() {
+                            let newvar = self.next_typevar();
+                            let new = Type { base: BaseType::Var(newvar), args: vec![] };
+                            ptyp.subst(var, &new);
+                            for ClassQuant(_, quant) in pquants.iter_mut() {
+                                if *quant == var {
+                                    *quant = newvar;
+                                }
+                            }
+                        }
+                        quants.append(&mut pquants);
+                        Ok(ptyp)
+                    }
+                } else {
+                    Err(CompileError::TypeNotKnown(name.clone()))
+                }
+            }
+            Expr::Lcl(var) => {
+                Ok(self.lclmap_get(var))
+            }
+            Expr::App(fun, arg) => {
+                let tfun = self.infer_type(fun, constraints, quants, curr)?;
+                let targ = self.infer_type(arg, constraints, quants, curr)?;
+                let tres = self.next_type();
+                constraints.push_back((tfun, Type { base: BaseType::Func, args: vec![targ, tres.clone()] }));
+                Ok(tres)
+            }
+            Expr::Let(pat, bind, body) => {
+                let tbind = self.infer_type(bind, constraints, quants, curr)?;
+                let tpat = self.infer_pat(pat);
+                constraints.push_back((tpat, tbind));
+                let tbody = self.infer_type(body, constraints, quants, curr)?;
+                Ok(tbody)
+            }
+            Expr::Letrec(lcl, bind, body) => {
+                let tlcl = self.next_type();
+                self.lclmap_add(Some(*lcl), tlcl.clone());
+                let tbind = self.infer_type(bind, constraints, quants, curr)?;
+                constraints.push_back((tlcl, tbind));
+                let tbody = self.infer_type(body, constraints, quants, curr)?;
+                Ok(tbody)
+            }
+            Expr::Match(scrut, alts) => {
+                let tscrut = self.infer_type(scrut, constraints, quants, curr)?;
+                let mut talts = Vec::new();
+                for (pat, alt) in alts.iter() {
+                    let tpat = self.infer_pat(pat);
+                    constraints.push_back((tscrut.clone(), tpat));
+                    let talt = self.infer_type(alt, constraints, quants, curr)?;
+                    talts.push(talt);
+                }
+                let mut talts = talts.into_iter();
+                let tout = talts.next().unwrap();
+                for talt in talts {
+                    constraints.push_back((tout.clone(), talt));
+                }
+                Ok(tout)
+            }
+            Expr::Lam(args, body) => {
+                let mut targs = Vec::new();
+                for arg in args.iter() {
+                    let targ = self.next_type();
+                    self.lclmap_add(Some(*arg), targ.clone());
+                    targs.push(targ);
+                }
+                let mut tfun = self.infer_type(body, constraints, quants, curr)?;
+                for targ in targs.into_iter().rev() {
+                    tfun = Type { base: BaseType::Func, args: vec![targ, tfun] };
+                }
+                Ok(tfun)
+            }
+            Expr::If(cond, then, els) => {
+                let tcond = self.infer_type(cond, constraints, quants, curr)?;
+                let tthen = self.infer_type(then, constraints, quants, curr)?;
+                let tels = self.infer_type(els, constraints, quants, curr)?;
+                constraints.push_back((tcond, Type { base: BaseType::Bool, args: vec![] }));
+                constraints.push_back((tthen.clone(), tels));
+                Ok(tthen)
+            }
+            Expr::Tpl(fields) => {
+                let mut tfields = Vec::new();
+                for field in fields.iter() {
+                    let tfield = self.infer_type(field, constraints, quants, curr)?;
+                    tfields.push(tfield);
+                }
+                let ttpl = Type { base: BaseType::Tuple(fields.len()), args: tfields };
+                Ok(ttpl)
+            }
+            Expr::Int(_) => Ok(Type { base: BaseType::Int, args: vec![] }),
+            Expr::Float(_) => Ok(Type { base: BaseType::Float, args: vec![] }),
+            Expr::Char(_) => Ok(Type { base: BaseType::Char, args: vec![] }),
+            Expr::Unit => Ok(Type { base: BaseType::Unit, args: vec![] }),
+            Expr::Nil => Ok(Type { base: BaseType::List, args: vec![self.next_type()] }),
+            Expr::True => Ok(Type { base: BaseType::Bool, args: vec![] }),
+            Expr::False => Ok(Type { base: BaseType::Bool, args: vec![] }),
+            Expr::World => Ok(Type { base: BaseType::World, args: vec![] }),
+            Expr::Error => Ok(self.next_type()),
+            Expr::Blt(_) => Ok(self.next_type())
+        }
+    }
+
+    fn infer_pat(&mut self, pat: &Pat) -> Type {
+        match pat {
+            Pat::Lcl(lcl) => {
+                let typ = self.next_type();
+                self.lclmap_add(*lcl, typ.clone());
+                typ
+            }
+            Pat::Ctr(name, lcls) => {
+                let (mut tout, mut tfields, _, _) = self.ctrsmap.get(name).unwrap().clone();
+                let mut free = Vec::new();
+                tout.free(&mut free);
+                for var in free.into_iter() {
+                    let new = self.next_type();
+                    tout.subst(var, &new);
+                    for tfield in tfields.iter_mut() {
+                        tfield.subst(var, &new);
+                    }
+                }
+                for (lcl, tfield) in zip(lcls.iter(), tfields.into_iter()) {
+                    self.lclmap_add(*lcl, tfield);
+                }
+                tout
+            }
+            Pat::Tpl(lcls) => {
+                let mut typs = Vec::new();
+                for lcl in lcls.iter() {
+                    let typ = self.next_type();
+                    self.lclmap_add(*lcl, typ.clone());
+                    typs.push(typ);
+                }
+                Type { base: BaseType::Tuple(lcls.len()), args: typs }
+            }
+            Pat::Cons(x, xs) => {
+                let tx = self.next_type();
+                self.lclmap_add(*x, tx.clone());
+                let txs = Type { base: BaseType::List, args: vec![tx] };
+                self.lclmap_add(*xs, txs.clone());
+                txs
+            }
+            Pat::Nil => {
+                let typ = self.next_type();
+                Type { base: BaseType::List, args: vec![typ] }
+            }
+            Pat::Unit => {
+                Type { base: BaseType::Unit, args: vec![] }
             }
         }
     }
@@ -755,7 +961,6 @@ impl Context {
             ast::BaseType::Unit => BaseType::Unit,
             ast::BaseType::World => BaseType::World,
             ast::BaseType::File => BaseType::File,
-            ast::BaseType::Never => BaseType::Never(self.next_typevar()),
         };
 
         let mut args = Vec::new();
@@ -838,9 +1043,23 @@ impl Context {
         }
     }
 
+    fn lclmap_add(&mut self, lcl: Option<LclVar>, typ: Type) {
+        if let Some(lcl) = lcl {
+            self.lclmap.insert(lcl, typ);
+        }
+    }
+
+    fn lclmap_get(&mut self, lcl: &LclVar) -> Type {
+        self.lclmap.get(lcl).unwrap().clone()
+    }
+
     fn next_typevar(&mut self) -> TypeVar {
         self.currtype += 1;
         TypeVar(self.currtype)
+    }
+
+    fn next_type(&mut self) -> Type {
+        Type { base: BaseType::Var(self.next_typevar()), args: vec![] }
     }
 
     fn next_kindvar(&mut self) -> KindVar {
@@ -861,7 +1080,7 @@ struct KindSolver<'k> {
 
 impl<'k> KindSolver<'k> {
     fn new(constraints: VecDeque<(Kind, Kind)>, target: Option<&'k mut Kind>) -> Self {
-        Self {
+        KindSolver {
             constraints,
             target,
         }
@@ -898,7 +1117,7 @@ impl<'k> KindSolver<'k> {
             return Ok(());
         }
         if kind.occurs(var) {
-            return Err(CompileError::Kind(format!("recursive kind ({} = {})", Kind::Var(var), kind)));
+            return Err(CompileError::Kind(format!("recursive kind ({} = {})", var, kind)));
         }
         for (k1, k2) in self.constraints.iter_mut() {
             k1.subst(var, &kind);
@@ -907,6 +1126,62 @@ impl<'k> KindSolver<'k> {
         if let Some(ref mut target) = self.target {
             target.subst(var, &kind);
         }
+        Ok(())
+    }
+}
+
+struct TypeSolver<'t> {
+    constraints: VecDeque<(Type, Type)>,
+    target: &'t mut Type,
+}
+
+impl<'t> TypeSolver<'t> {
+    fn new(constraints: VecDeque<(Type, Type)>, target: &'t mut Type) -> Self {
+        TypeSolver {
+            constraints,
+            target,
+        }
+    }
+
+    fn digest(mut self) -> Result<(), CompileError> {
+        while let Some((k1, k2)) = self.constraints.pop_front() {
+            self.constr(k1, k2)?;
+        }
+        Ok(())
+    }
+
+    fn constr(&mut self, t1: Type, t2: Type) -> Result<(), CompileError> {
+        if t1 == t2 {
+            return Ok(());
+        }
+        match (&t1.base, &t2.base) {
+            (BaseType::Var(var), _) => self.bind(*var, t2),
+            (_, BaseType::Var(var)) => self.bind(*var, t1),
+            _ => {
+                if t1.base == t2.base && t1.args.len() == t2.args.len() {
+                    for (p1, p2) in zip(t1.args.into_iter(), t2.args.into_iter()).rev() {
+                        self.constraints.push_front((p1, p2));
+                    }
+                    Ok(())
+                } else {
+                    Err(CompileError::Type(format!("types don't match: {} & {}", t1, t2)))
+                }
+            }
+        }
+    }
+
+    fn bind(&mut self, var: TypeVar, typ: Type) -> Result<(), CompileError> {
+        if let BaseType::Var(other) = &typ.base && var == *other {
+            return Ok(());
+        }
+        if typ.occurs(var) {
+            return Err(CompileError::Type(format!("recursive type ({} = {})", var, typ)));
+        }
+        for (t1, t2) in self.constraints.iter_mut() {
+            t1.subst(var, &typ);
+            t2.subst(var, &typ);
+        }
+        self.target.subst(var, &typ);
         Ok(())
     }
 }
@@ -961,8 +1236,7 @@ impl Kind {
 impl Type {
     fn free(&self, free: &mut Vec<TypeVar>) {
         match &self.base {
-            BaseType::Var(var) |
-            BaseType::Never(var) => {
+            BaseType::Var(var) => {
                 if !free.contains(var) {
                     free.push(*var);
                 }
@@ -993,21 +1267,37 @@ impl Type {
                     self.args.append(&mut rest);
                 }
             }
-            BaseType::Never(old) => {
-                if *old == var {
-                    *self = new.clone();
-                }
-            }
             _ => ()
         }
     }
 
-    fn genr(&mut self, ctx: &mut Context) {
-        let mut free = Vec::new();
-        self.free(&mut free);
-        for var in free.into_iter() {
-            let new = Type { base: BaseType::Var(ctx.next_typevar()), args: vec![] };
-            self.subst(var, &new);
+    fn subtype(&self, other: &Type, map: &mut HashMap<TypeVar, TypeVar>) -> bool {
+        if self == other {
+            return true;
+        }
+        match (&self.base, &other.base) {
+            (BaseType::Var(selfvar), BaseType::Var(othervar)) => {
+                if let Some(mapvar) = map.get(othervar) {
+                    mapvar == selfvar
+                } else {
+                    map.insert(*othervar, *selfvar);
+                    true
+                }
+            }
+            (_, BaseType::Var(_)) => true,
+            (BaseType::Var(_), _) => false,
+            _ => {
+                if self.base == other.base && self.args.len() == other.args.len() {
+                    for (selfp, otherp) in zip(self.args.iter(), other.args.iter()).rev() {
+                        if !selfp.subtype(otherp, map) {
+                            return false;
+                        }
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
         }
     }
 }
@@ -1123,7 +1413,6 @@ impl std::fmt::Display for Type {
             BaseType::Unit => write!(f, "()"),
             BaseType::World => write!(f, "#world"),
             BaseType::File => write!(f, "file"),
-            BaseType::Never(_) => write!(f, "never"),
         }
     }
 }
@@ -1133,9 +1422,11 @@ impl std::fmt::Display for PolyType {
         if self.quants.len() == 0 {
             write!(f, "{}", self.typ)
         } else {
-            write!(f, "{{{} {}", self.quants[0].cls, self.quants[0].typ)?;
+            let ClassQuant(cls, var) = &self.quants[0];
+            write!(f, "{{{} {}", cls, var)?;
             for quant in self.quants.iter().skip(1) {
-                write!(f, ", {} {}", quant.cls, quant.typ)?;
+                let ClassQuant(cls, var) = quant;
+                write!(f, ", {} {}", cls, var)?;
             }
             write!(f, "}} => {}", self.typ)
         }

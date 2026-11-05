@@ -114,7 +114,6 @@ pub enum BaseType {
     Unit,
     World,
     File,
-    Never,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
