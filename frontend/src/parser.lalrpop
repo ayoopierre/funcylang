@@ -305,7 +305,6 @@ TypeAtom: ast::Type = {
     <l: @L> "(" ")" <r: @R> => ast::Type(ast::BaseType::Unit, vec![], loc(file, l, r)),
     <l: @L> "#world" <r: @R> => ast::Type(ast::BaseType::World, vec![], loc(file, l, r)),
     <l: @L> "file" <r: @R> => ast::Type(ast::BaseType::File, vec![], loc(file, l, r)),
-    <l: @L> "never" <r: @R> => ast::Type(ast::BaseType::Never, vec![], loc(file, l, r)),
 
     <l: @L> "[" <typ: Type> "]" <r: @R> => ast::Type(ast::BaseType::List, vec![typ], loc(file, l, r)),
     <l: @L> "(" <params: SepsOne<Type, ",">> ")" <r: @R> => ast::Type(ast::BaseType::Tuple(params.len()), params, loc(file, l, r)),
