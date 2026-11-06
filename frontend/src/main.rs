@@ -16,9 +16,20 @@ mod ast;
 mod err;
 mod tir;
 
+/// The funcylang compiler
 #[derive(Parser, Debug)]
 struct Options {
+    /// Input file
     path: PathBuf,
+
+    /// Output file
+    #[arg(short, value_name="PATH")]
+    output: Option<PathBuf>,
+
+    /// Compile with the (limited) rust backend
+    #[cfg(feature = "backend")]
+    #[arg(long)]
+    rustbackend: bool
 }
 
 pub fn parse_file(name: OsString, parsed: &mut HashSet<OsString>, prog: &mut ast::Program) -> Result<(), CompileError> {
@@ -66,6 +77,12 @@ fn run() -> Result<(), CompileError> {
     env::set_current_dir(working_dir)
         .map_err(|e| CompileError::IO(None, Some(working_dir.into()), e))?;
 
+    let outfile = if let Some(output) = opts.output.clone() {
+        output
+    } else {
+        PathBuf::from(name.clone())
+    };
+
     let mut parsed = HashSet::new();
     let mut prog = ast::Program::new();
     parse_file(name, &mut parsed, &mut prog)?;
@@ -73,6 +90,13 @@ fn run() -> Result<(), CompileError> {
     prog.deinfix()?;
 
     tir::typecheck(&prog)?;
+
+    #[cfg(feature = "backend")]
+    if opts.rustbackend {
+        // call backend
+    }
+
+    println!("output: {}", outfile.display());
 
     Ok(())
 }

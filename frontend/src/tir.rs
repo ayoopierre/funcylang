@@ -32,7 +32,7 @@ struct PolyType {
     typ: Type,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct ClassQuant(String, TypeVar);
 
 #[derive(Clone, Debug)]
@@ -154,11 +154,7 @@ pub fn typecheck(prog: &ast::Program) -> Result<(), CompileError> {
 
     println!();
     for (name, typ) in ctx.functypes.iter() {
-        if let Some(typ) = typ {
-            println!("{} :: {}", name, typ);
-        } else {
-            println!("{} :: ???", name);
-        }
+        println!("{} :: {}", name, typ.as_ref().unwrap());
     }
 
     Ok(())
@@ -224,7 +220,6 @@ impl Context {
 
                     KindSolver::new(constraints, Some(&mut ktype)).digest()
                         .map_err(|e| CompileError::Context(data.loc, "data definition", e.into()))?;
-                    println!("{} :: {}", data.name, ktype);
                     self.types.get_mut(&data.name).unwrap().kind = ktype;
 
                     let refut = ctrs.len() > 1;
@@ -276,7 +271,6 @@ impl Context {
 
                     KindSolver::new(constraints, Some(&mut ktype)).digest()
                         .map_err(|e| CompileError::Context(nwtp.loc, "newtype definition", e.into()))?;
-                    println!("{} :: {}", nwtp.name, ktype);
                     self.types.insert(nwtp.name.clone(), TypeDecl { kind: ktype, nwtp: true });
 
                     let tnwtp = Type {
@@ -318,7 +312,6 @@ impl Context {
 
                     KindSolver::new(constraints, Some(&mut ktype)).digest()
                         .map_err(|e| CompileError::Context(alias.loc, "type alias definition", e.into()))?;
-                    println!("{} :: {}", alias.name, ktype);
 
                     let body = self.load_type(body, true)?;
                     self.aliases.insert(alias.name.clone(), TypeAlias { kind: ktype, args: varargs, body });
@@ -354,7 +347,6 @@ impl Context {
 
             KindSolver::new(constraints, Some(&mut kcls)).digest()
                 .map_err(|e| CompileError::Context(cls.loc, "class definition", e.into()))?;
-            println!("{} {} :: {}", cls.name, var.name, kcls);
             if self.classes.insert(cls.name.clone(), Class { kind: kcls, parents }).is_some() {
                 return Err(CompileError::ClassExists(cls.loc, cls.name.clone()));
             }
@@ -491,7 +483,7 @@ impl Context {
                 for targ in targs.iter().rev() {
                     tempfun = Type { base: BaseType::Func, args: vec![targ.clone(), tempfun] };
                 }
-                *polytyp = Some(PolyType { quants: vec![], typ: tempfun });
+                *polytyp = Some(PolyType { quants: vec![], typ: tempfun.clone() });
             }
 
             let mut tfun = self.infer_type(&body, &mut constraints, &mut quants, &name)
@@ -499,8 +491,11 @@ impl Context {
             for targ in targs.into_iter().rev() {
                 tfun = Type { base: BaseType::Func, args: vec![targ, tfun] };
             }
+            if !validate {
+                constraints.push_back((tfun.clone(), tempfun));
+            }
 
-            TypeSolver::new(constraints, &mut tfun).digest()
+            TypeSolver::new(constraints, &mut quants, &mut tfun).digest()
                 .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
 
             let polytyp = self.functypes.get_mut(&name).unwrap();
@@ -1113,9 +1108,6 @@ impl<'k> KindSolver<'k> {
     }
 
     fn bind(&mut self, var: KindVar, kind: Kind) -> Result<(), CompileError> {
-        if let Kind::Var(other) = &kind && var == *other {
-            return Ok(());
-        }
         if kind.occurs(var) {
             return Err(CompileError::Kind(format!("recursive kind ({} = {})", var, kind)));
         }
@@ -1132,13 +1124,15 @@ impl<'k> KindSolver<'k> {
 
 struct TypeSolver<'t> {
     constraints: VecDeque<(Type, Type)>,
+    quants: &'t mut Vec<ClassQuant>,
     target: &'t mut Type,
 }
 
 impl<'t> TypeSolver<'t> {
-    fn new(constraints: VecDeque<(Type, Type)>, target: &'t mut Type) -> Self {
+    fn new(constraints: VecDeque<(Type, Type)>, quants: &'t mut Vec<ClassQuant>, target: &'t mut Type) -> Self {
         TypeSolver {
             constraints,
+            quants,
             target,
         }
     }
@@ -1147,6 +1141,7 @@ impl<'t> TypeSolver<'t> {
         while let Some((k1, k2)) = self.constraints.pop_front() {
             self.constr(k1, k2)?;
         }
+        self.dedup_quants();
         Ok(())
     }
 
@@ -1155,8 +1150,22 @@ impl<'t> TypeSolver<'t> {
             return Ok(());
         }
         match (&t1.base, &t2.base) {
-            (BaseType::Var(var), _) => self.bind(*var, t2),
-            (_, BaseType::Var(var)) => self.bind(*var, t1),
+            (BaseType::Var(var), _) if t1.args.len() == 0 => self.bind(*var, t2),
+            (_, BaseType::Var(var)) if t2.args.len() == 0 => self.bind(*var, t1),
+            (BaseType::Var(var), _) if t1.args.len() == t2.args.len() => {
+                self.bind(*var, Type { base: t2.base.clone(), args: vec![] });
+                for (p1, p2) in zip(t1.args.into_iter(), t2.args.into_iter()).rev() {
+                    self.constraints.push_front((p1, p2));
+                }
+                Ok(())
+            }
+            (_, BaseType::Var(var)) if t2.args.len() == t1.args.len() => {
+                self.bind(*var, Type { base: t1.base.clone(), args: vec![] });
+                for (p1, p2) in zip(t1.args.into_iter(), t2.args.into_iter()).rev() {
+                    self.constraints.push_front((p1, p2));
+                }
+                Ok(())
+            }
             _ => {
                 if t1.base == t2.base && t1.args.len() == t2.args.len() {
                     for (p1, p2) in zip(t1.args.into_iter(), t2.args.into_iter()).rev() {
@@ -1171,9 +1180,6 @@ impl<'t> TypeSolver<'t> {
     }
 
     fn bind(&mut self, var: TypeVar, typ: Type) -> Result<(), CompileError> {
-        if let BaseType::Var(other) = &typ.base && var == *other {
-            return Ok(());
-        }
         if typ.occurs(var) {
             return Err(CompileError::Type(format!("recursive type ({} = {})", var, typ)));
         }
@@ -1181,8 +1187,31 @@ impl<'t> TypeSolver<'t> {
             t1.subst(var, &typ);
             t2.subst(var, &typ);
         }
+        if let BaseType::Var(new) = typ.base {
+            for ClassQuant(_, old) in self.quants.iter_mut() {
+                if *old == var {
+                    *old = new;
+                }
+            }
+        } else {
+            self.quants.retain(|ClassQuant(cls, old)| {
+                if *old == var {
+                    println!("{} ({})", cls, typ);
+                    false
+                } else {
+                    true
+                }
+            });
+        }
         self.target.subst(var, &typ);
         Ok(())
+    }
+
+    fn dedup_quants(&mut self) {
+        let mut set = HashSet::new();
+        self.quants.retain(|quant| {
+            set.insert(quant.clone())
+        });
     }
 }
 
@@ -1235,17 +1264,13 @@ impl Kind {
 
 impl Type {
     fn free(&self, free: &mut Vec<TypeVar>) {
-        match &self.base {
-            BaseType::Var(var) => {
-                if !free.contains(var) {
-                    free.push(*var);
-                }
+        if let BaseType::Var(var) = &self.base {
+            if !free.contains(var) {
+                free.push(*var);
             }
-            _ => {
-                for arg in self.args.iter() {
-                    arg.free(free);
-                }
-            }
+        }
+        for arg in self.args.iter() {
+            arg.free(free);
         }
     }
 
