@@ -220,6 +220,7 @@ ExprAtom: Expr = {
     "(" <op: Operator> ")" => Expr::Var(op),
     "(" <Expr> ")",
     ListLit,
+    StrLit,
 }
 
 ListLit: Expr = {
@@ -227,6 +228,19 @@ ListLit: Expr = {
         let mut exprs = exprs.into_iter().chain(std::iter::once(Expr::Nil));
         let first = exprs.next().unwrap();
         let rest = exprs.map(|e| {
+            let op = ast::Ident { name: ":".into(), loc: loc(file, l, r) };
+            (op, e)
+        }).collect();
+        Expr::Ops(first.into(), rest)
+    }
+}
+
+StrLit: Expr = {
+    <l: @L> <s: STRING> <r: @R> => {
+        let s = s.strip_circumfix('"', '"').unwrap();
+        let mut chars = s.chars().map(|c| Expr::Char(c)).chain(std::iter::once(Expr::Nil));
+        let first = chars.next().unwrap();
+        let rest = chars.map(|e| {
             let op = ast::Ident { name: ":".into(), loc: loc(file, l, r) };
             (op, e)
         }).collect();

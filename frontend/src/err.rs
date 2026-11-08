@@ -103,6 +103,11 @@ pub enum CompileError {
     ClassExists(Loc, String),
     ClassNotFound(Loc, String),
 
+    InstanceNotFound(String),
+    InstanceAmbiguous(String),
+
+    QuantMissing(String, String),
+
     TypeDeclared(Loc, String),
 
     FuncExists(Loc, String),
@@ -197,6 +202,15 @@ impl std::fmt::Display for CompileError {
             CompileError::ClassNotFound(loc, name) => {
                 writeln!(f, "{}", format!("parse error: type class '{}' not found", name).red())?;
                 write!(f, "{}", loc)
+            }
+            CompileError::InstanceNotFound(name) => {
+                writeln!(f, "{}", format!("type error: no instance for {}", name).red())
+            }
+            CompileError::InstanceAmbiguous(name) => {
+                writeln!(f, "{}", format!("type error: multiple instances for {}", name).red())
+            }
+            CompileError::QuantMissing(quant, decl) => {
+                writeln!(f, "{}", format!("type error: missing class constraint ({}) in declared type ({})", quant, decl).red())
             }
             CompileError::TypeDeclared(loc, name) => {
                 writeln!(f, "{}", format!("parse error: type for function '{}' already declared", name).red())?;
