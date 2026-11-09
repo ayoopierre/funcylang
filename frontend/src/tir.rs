@@ -38,13 +38,14 @@ struct ClassQuant(String, TypeVar);
 struct Class {
     #[allow(unused)] // TODO
     parents: HashSet<String>,
+    methods: Vec<String>,
     kind: Kind,
 }
 
 #[derive(Clone, Debug)]
 struct Inst {
     quants: Vec<ClassQuant>,
-    // TODO methods
+    methods: Vec<Func>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -162,6 +163,7 @@ pub fn typecheck(prog: &ast::Program) -> Result<(), CompileError> {
     ctx.load_insts(prog)?;
     ctx.load_typedecls(prog)?;
     ctx.load_funcs(prog)?;
+    ctx.load_methods(prog)?;
 
     for (name, typ) in ctx.functypes.iter() {
         println!("{} :: {}", name, typ.as_ref().unwrap());
@@ -255,7 +257,7 @@ impl Context {
                         if self.functypes.insert(ctr.name.clone(), Some(polytyp)).is_some() {
                             return Err(CompileError::FuncExists(ctr.loc, ctr.name.clone()));
                         }
-                        tfields.reverse(); // TODO maybe not??
+                        tfields.reverse();
                         self.ctrsmap.insert(ctr.name.clone(), (tdata.clone(), tfields, i, refut));
                     }
                 }
@@ -334,7 +336,7 @@ impl Context {
 
     fn load_classes(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
         for cls in prog.classdecls.iter() {
-            let ast::ClassDecl(quants, cls, var, methods) = cls;
+            let ast::ClassDecl(quants, cls, var, astmethods) = cls;
             let mut constraints = VecDeque::new();
 
             let (clsvar, mut kcls) = self.varmap_add(&var)?;
@@ -349,7 +351,7 @@ impl Context {
                 constraints.push_back((kcls, kvar));
             }
 
-            for ast::MethodDecl(_, tmethod) in methods.iter() {
+            for ast::MethodDecl(_, tmethod) in astmethods.iter() {
                 let kmethod = self.infer_kind(&mut constraints, tmethod, false, false)?;
                 constraints.push_back((kmethod, Kind::Star));
                 self.varmap_halfclear();
@@ -357,11 +359,9 @@ impl Context {
 
             KindSolver::new(constraints, Some(&mut kcls)).digest()
                 .map_err(|e| CompileError::Context(cls.loc, "class definition", e.into()))?;
-            if self.classes.insert(cls.name.clone(), Class { kind: kcls, parents }).is_some() {
-                return Err(CompileError::ClassExists(cls.loc, cls.name.clone()));
-            }
 
-            for ast::MethodDecl(method, tmethod) in methods.iter() {
+            let mut methods = Vec::new();
+            for ast::MethodDecl(method, tmethod) in astmethods.iter() {
                 let tmethod = self.load_type(tmethod, false)?;
                 let quant = ClassQuant(cls.name.clone(), clsvar);
                 let polytyp = PolyType {
@@ -371,9 +371,13 @@ impl Context {
                 if self.functypes.insert(method.name.clone(), Some(polytyp)).is_some() {
                     return Err(CompileError::FuncExists(method.loc, method.name.clone()));
                 }
+                methods.push(method.name.clone());
                 self.varmap_halfclear();
             }
 
+            if self.classes.insert(cls.name.clone(), Class { kind: kcls, parents, methods }).is_some() {
+                return Err(CompileError::ClassExists(cls.loc, cls.name.clone()));
+            }
             self.varmap.clear();
         }
         Ok(())
@@ -381,7 +385,7 @@ impl Context {
 
     fn load_insts(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
         for inst in prog.instdecls.iter() {
-            let ast::InstDecl(astquants, cls, typ, _) = inst; // TODO
+            let ast::InstDecl(astquants, cls, typ, _) = inst;
             let mut constraints = VecDeque::new();
 
             let instcls = self.classes.get(&cls.name)
@@ -404,8 +408,136 @@ impl Context {
                 .map_err(|e| CompileError::Context(cls.loc, "instance definition", e.into()))?;
 
             let typ = self.load_type(typ, true)?;
-            let inst = Inst { quants };
+            let inst = Inst { quants, methods: vec![] };
             self.instmap.push((cls.name.clone(), typ, inst));
+            self.varmap.clear();
+        }
+        Ok(())
+    }
+
+    fn load_methods(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
+        for (i, inst) in prog.instdecls.iter().enumerate() {
+            let ast::InstDecl(_, clsname, _, astmethods) = inst;
+            let instcls = self.classes.get(&clsname.name).unwrap();
+            let mnames = instcls.methods.clone();
+
+            let mut methodsmap: HashMap<String, Func> = HashMap::new();
+            for ast::FuncDecl(ident, args, body) in astmethods.iter() {
+                if !mnames.contains(&ident.name) {
+                    return Err(CompileError::MethodExtra(ident.name.clone()))
+                        .map_err(|e| CompileError::Context(clsname.loc, "instance definition", e.into()))?;
+                }
+
+                let mut patargs = Vec::new();
+                let mut num = 0;
+                for pat in args.iter() {
+                    patargs.push(self.load_pat(pat, &mut num, true)?);
+                }
+                let mut body = self.load_expr(body)?;
+                self.lclstack_pop(num);
+
+                let mut args = Vec::new();
+                for pat in patargs.into_iter().rev() {
+                    if let Pat::Lcl(var) = pat {
+                        if let Some(var) = var {
+                            args.push(var);
+                        } else {
+                            args.push(self.next_lclvar());
+                        }
+                    } else {
+                        let var = self.next_lclvar();
+                        args.push(var);
+                        body = Expr::Let(pat, Expr::Lcl(var).into(), body.into());
+                    }
+                }
+                args.reverse();
+
+                let mut constraints = VecDeque::new();
+                let mut quants = Vec::new();
+                let mut targs = Vec::new();
+                for arg in args.iter() {
+                    let targ = self.next_type();
+                    self.lclmap_add(Some(*arg), targ.clone());
+                    targs.push(targ);
+                }
+                let mut tfun = self.infer_type(&body, &mut constraints, &mut quants, "")
+                    .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
+                for targ in targs.into_iter().rev() {
+                    tfun = Type { base: BaseType::Func, args: vec![targ, tfun] };
+                }
+
+                let mut insts = Vec::new();
+                TypeSolver::new(constraints, &mut quants, &mut insts, &mut tfun).digest()
+                    .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
+                for (cls, typ) in insts.iter() {
+                    self.resolve_inst(cls, typ, &mut quants)
+                        .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
+                }
+                dedup_quants(&mut quants);
+
+                // check ({quants} => tfun) against type declared in class
+                let declared = self.functypes.get(&ident.name).unwrap().as_ref().unwrap();
+                let PolyType { quants: mut qdeclared, typ: mut tdeclared } = declared.clone();
+                let (_, tinst, inst) = &self.instmap[i];
+                let ClassQuant(_, var) = qdeclared[0];
+                tdeclared.subst(var, tinst);
+                qdeclared = inst.quants.clone();
+
+                let mut free = Vec::new();
+                tdeclared.free(&mut free);
+                for var in free.into_iter() {
+                    let newvar = self.next_typevar();
+                    let new = Type { base: BaseType::Var(newvar), args: vec![] };
+                    tdeclared.subst(var, &new);
+                    for ClassQuant(_, quant) in qdeclared.iter_mut() {
+                        if *quant == var {
+                            *quant = newvar;
+                        }
+                    }
+                }
+
+                let mut map = HashMap::new();
+                if !tdeclared.subtype(&tfun, &mut map) {
+                    return Err(CompileError::Type(format!("inferred type for function '{}' doesn't match class declaration ({}) & ({})", ident.name, tfun, tdeclared)))
+                        .map_err(|e| CompileError::Context(clsname.loc, "instance definition", e.into()));
+                }
+                let mut subquants = Vec::new();
+                for ClassQuant(cls, var) in quants.iter() {
+                    if let Some(typ) = map.get(var) {
+                        if let BaseType::Var(mapvar) = typ.base && typ.args.len() == 0 {
+                            subquants.push(ClassQuant(cls.clone(), mapvar));
+                        } else {
+                            self.resolve_inst(cls, typ, &mut subquants)
+                                .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
+                        }
+                    }
+                }
+                dedup_quants(&mut subquants);
+                for quant in subquants.into_iter() {
+                    if !qdeclared.contains(&quant) {
+                        let ClassQuant(cls, var) = quant;
+                        return Err(CompileError::QuantExtra(format!("{} {}", cls, var)))
+                            .map_err(|e| CompileError::Context(clsname.loc, "instance definition", e.into()))?;
+                    }
+                }
+
+                let func = Func { args, body };
+                if methodsmap.insert(ident.name.clone(), func).is_some() {
+                    return Err(CompileError::MethodExists(ident.name.clone()))
+                        .map_err(|e| CompileError::Context(clsname.loc, "instance definition", e.into()))?;
+                }
+                self.lclmap.clear();
+            }
+
+            let mut methods = Vec::new();
+            for mname in mnames.iter() {
+                let method = methodsmap.remove(mname)
+                    .ok_or(CompileError::MethodNotFound(mname.clone()))
+                    .map_err(|e| CompileError::Context(clsname.loc, "instance definition", e.into()))?;
+                methods.push(method);
+            }
+            let (_, _, inst) = &mut self.instmap[i];
+            inst.methods = methods;
         }
         Ok(())
     }
@@ -447,6 +579,7 @@ impl Context {
             } else {
                 return Err(CompileError::FuncNotFound(ident.loc, ident.name.clone()));
             }
+            self.varmap.clear();
         }
         Ok(())
     }
@@ -521,11 +654,11 @@ impl Context {
                     return Err(CompileError::Type(format!("declared type doesn't match inferred ({}) & ({})", tdeclared, tfun)))
                         .map_err(|e| CompileError::Context(ident.loc, "function", e.into()));
                 }
-                let mut subquants = quants.clone();
+                let mut subquants = Vec::new();
                 for ClassQuant(cls, var) in quants.iter() {
                     if let Some(typ) = map.get(var) {
-                        if let BaseType::Var(_) = typ.base && typ.args.len() == 0 {
-                            // pass
+                        if let BaseType::Var(mapvar) = typ.base && typ.args.len() == 0 {
+                            subquants.push(ClassQuant(cls.clone(), mapvar));
                         } else {
                             self.resolve_inst(cls, typ, &mut subquants)
                                 .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
@@ -533,16 +666,10 @@ impl Context {
                     }
                 }
                 dedup_quants(&mut subquants);
-                for ClassQuant(cls, var) in subquants.into_iter() {
-                    let typ = map.get(&var).unwrap();
-                    if let BaseType::Var(var) = typ.base && typ.args.len() == 0 {
-                        let quant = ClassQuant(cls, var);
-                        if !declared.quants.contains(&quant) {
-                            return Err(CompileError::QuantMissing(quant.to_string(), declared.to_string()))
-                                .map_err(|e| CompileError::Context(ident.loc, "function", e.into()));
-                        }
-                    } else {
-                        unreachable!();
+                for quant in subquants.into_iter() {
+                    if !declared.quants.contains(&quant) {
+                        return Err(CompileError::QuantMissing(quant.to_string(), declared.to_string()))
+                            .map_err(|e| CompileError::Context(ident.loc, "function", e.into()));
                     }
                 }
                 let polytyp = self.functypes.get_mut(&name).unwrap();

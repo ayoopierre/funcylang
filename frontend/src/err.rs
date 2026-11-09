@@ -106,7 +106,12 @@ pub enum CompileError {
     InstanceNotFound(String),
     InstanceAmbiguous(String),
 
+    MethodExists(String),
+    MethodExtra(String),
+    MethodNotFound(String),
+
     QuantMissing(String, String),
+    QuantExtra(String),
 
     TypeDeclared(Loc, String),
 
@@ -209,8 +214,20 @@ impl std::fmt::Display for CompileError {
             CompileError::InstanceAmbiguous(name) => {
                 writeln!(f, "{}", format!("type error: multiple instances for {}", name).red())
             }
+            CompileError::MethodExists(name) => {
+                writeln!(f, "{}", format!("instance error: duplicated implementation for '{}'", name).red())
+            }
+            CompileError::MethodExtra(name) => {
+                writeln!(f, "{}", format!("instance error: function '{}' not found in class definition", name).red())
+            }
+            CompileError::MethodNotFound(name) => {
+                writeln!(f, "{}", format!("instance error: implementation for '{}' missing", name).red())
+            }
             CompileError::QuantMissing(quant, decl) => {
                 writeln!(f, "{}", format!("type error: missing class constraint ({}) in declared type ({})", quant, decl).red())
+            }
+            CompileError::QuantExtra(quant) => {
+                writeln!(f, "{}", format!("type error: class constraint ({}) not declared in instance", quant).red())
             }
             CompileError::TypeDeclared(loc, name) => {
                 writeln!(f, "{}", format!("parse error: type for function '{}' already declared", name).red())?;

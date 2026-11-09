@@ -139,6 +139,13 @@ impl Program {
             let FuncDecl(_, _, body) = func;
             body.deinfix(&self.fixtdecls)?;
         }
+        for inst in self.instdecls.iter_mut() {
+            let InstDecl(_, _, _, methods) = inst;
+            for method in methods.iter_mut() {
+                let FuncDecl(_, _, body) = method;
+                body.deinfix(&self.fixtdecls)?;
+            }
+        }
         Ok(())
     }
 }
