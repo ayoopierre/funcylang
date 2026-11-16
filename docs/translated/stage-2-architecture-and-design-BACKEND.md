@@ -8,13 +8,13 @@
 
 Backend kompilatora przyjmuje reprezentację pośrednią przekazywaną przez frontend (handoff IR, HIR) i na jej podstawie generuje natywny plik wykonywalny dla wybranej platformy docelowej (CPU lub GPU firmy NVIDIA). Backend działa *poza kontekstem* całego programu: wszystkie informacje wymagające globalnej wiedzy o programie (typy, czystość, rekurencja, sposób użycia wartości) są wyznaczane przez frontend i zapisywane w HIR. Backend nie interpretuje programu. Cały kod, włącznie z przepływem sterowania i kodem hosta, jest kompilowany do LLVM IR, a kod pisany ręcznie ogranicza się do niewielkiej biblioteki uruchomieniowej (runtime), wywoływanej z wygenerowanego kodu.
 
-HIR jest niewielkim, leniwym (lazy) językiem rdzeniowym z funkcjami wyższego rzędu, poddanym wcześniej przekształceniu lambda lifting (zbliżonym do STG z kompilatora GHC). Obejmuje on:
+HIR jest niewielkim, leniwym (lazy) językiem rdzeniowym z funkcjami wyższego rzędu, poddanym wcześniej przekształceniu. Obejmuje on:
 - funkcje globalne o znanej liczbie argumentów (known arity), pozbawione zmiennych wolnych,
 - CAF-y (leniwie obliczane stałe globalne),
 - konstrukcje `let`, `if` oraz `match`,
 - konstruktory (`pack`),
 - aplikacje funkcji oraz funkcji wbudowanych (built-ins),
-- jawny world token, który wyznacza kolejność efektów IO.
+- jawny world token, który wyznacza kolejność efektów IO (bądź innych operacji, które posiadają efekty uboczne).
 
 Backend składa się z następujących etapów:
 
@@ -46,13 +46,11 @@ Dokument JSON jest parsowany do drzewa AST przechowywanego w pamięci (`funcy::h
 Niepoprawne dane wejściowe są odrzucane jeszcze przed zbudowaniem jakiegokolwiek kodu MLIR, a komunikat diagnostyczny wskazuje odpowiednie miejsce w dokumencie JSON (np. `funcs[3].body.args[1]`).
 
 #### Import (HIR do MLIR)
-
 Importer wykonuje jednoprzebiegowe, strukturalne tłumaczenie AST na MLIR. Nie podejmuje on żadnych decyzji optymalizacyjnych, a jedynie wiernie odwzorowuje semantykę programu w dialekcie `funcy` oraz w dialektach standardowych (`arith` dla funkcji wbudowanych i literałów, `scf` dla `if`, `func` dla funkcji). Leniwość, częściowa aplikacja (partial application), typy ADT oraz world token są zachowywane w IR (w postaci typów, traitów operacji i atrybutów), dzięki czemu kolejne passy nie muszą ponownie wyprowadzać tych własności.
 
 Na etapie początkowym (kamień milowy B1) importer może działać w trybie *strict-subset*, w którym dla programów korzystających wyłącznie z pełnych (saturated) wywołań i funkcji wbudowanych generuje bezpośrednio kod w dialektach `func`/`arith`/`scf`.
 
 #### Optymalizacje funkcyjne
-
 Wszystkie optymalizacje o charakterze funkcyjnym są zaimplementowane jako passy MLIR działające na dialekcie `funcy` i uruchamiane iteracyjnie (simplifier loop):
 
 - **Arity resolution:** zwijanie `apply(pap f a, b)` do znanego, pełnego wywołania oraz rozdzielanie wywołań z nadmiarową liczbą argumentów (over-saturated).
@@ -62,7 +60,6 @@ Wszystkie optymalizacje o charakterze funkcyjnym są zaimplementowane jako passy
 - **Let-floating i rekurencja ogonowa:** przenoszenie leniwych wiązań do gałęzi, które z nich korzystają, oraz zamiana rekurencyjnych wywołań ogonowych na pętle (`scf.while`).
 
 #### Region formation
-
 Program jest przekształcany w graf przepływu sterowania (CFG) na poziomie hosta, którego węzłami są **grafy DAG czystych, ścisłych (strict) i nierekurencyjnych obliczeń**. Każdy DAG jest wydzielany do osobnej funkcji-kernela. Nie jest to jednak bezwzględnie konieczne — w przypadku dużych składowych DAG można rozważyć heurystyki ich podziału. Istotnym problemem jest przy tym konieczność synchronizacji alokacji pamięci pomiędzy kolejnymi wywołaniami kerneli DAG, nawet przy zastosowaniu alokatora na poziomie runtime, korzystającego z wcześniej zaalokowanej puli sterownika CUDA.
 
 Granice regionów są wyznaczane w następujących miejscach:
@@ -123,12 +120,12 @@ Zasady projektowe:
 
 Dialekt zawiera wyłącznie te elementy, których nie można wyrazić za pomocą dialektów standardowych:
 
-| Typ                    | Znaczenie                                             | Obniżany do                           |
-| :--------------------- | :---------------------------------------------------- | :------------------------------------ |
-| `!funcy.lazy<T>`       | wartość typu `T`, być może jeszcze nieobliczona (thunk) | `!llvm.ptr` do obiektu na stercie   |
-| `!funcy.data<"Name">`  | obliczona wartość ADT (tag + pola)                    | `!llvm.ptr` lub `i32` dla enumów      |
-| `!funcy.fn`            | wartość funkcyjna (funkcja globalna lub PAP)          | `!llvm.ptr` do obiektu domknięcia     |
-| `!funcy.world`         | token stanu IO                                        | brak reprezentacji (usuwany)          |
+| Typ                   | Znaczenie                                               | Obniżany do                       |
+| :-------------------- | :------------------------------------------------------ | :-------------------------------- |
+| `!funcy.lazy<T>`      | wartość typu `T`, być może jeszcze nieobliczona (thunk) | `!llvm.ptr` do obiektu na stercie |
+| `!funcy.data<"Name">` | obliczona wartość ADT (tag + pola)                      | `!llvm.ptr` lub `i32` dla enumów  |
+| `!funcy.fn`           | wartość funkcyjna (funkcja globalna lub PAP)            | `!llvm.ptr` do closure            |
+| `!funcy.world`        | token stanu IO                                          | brak reprezentacji (usuwany)      |
 
 Główne operacje:
 - `funcy.func`,
@@ -143,7 +140,6 @@ Główne operacje:
 Czystość jest wyrażana za pomocą traitów MLIR: `Pure` dla operacji tworzących wartości oraz `NoMemoryEffect` + `NotSpeculatable` dla operacji, których obliczenie może się nie zakończyć. Adnotacje użycia są przechowywane jako atrybuty wiązań (binders).
 
 ### 1.5 Wizja interfejsu użytkownika
-
 Backend udostępnia wyłącznie interfejs wiersza poleceń. Standardowo jest on wywoływany za pośrednictwem drivera `funcyc`, który uruchamia frontend i backend:
 
 ```
@@ -176,17 +172,17 @@ Błędy są raportowane w postaci diagnostyk MLIR w formacie `<location>: error:
 
 ## 2. Uzasadnienie wyboru technologii
 
-| Moduł / komponent             | Wybrana technologia                         | Rozważane alternatywy                          | Uzasadnienie i kompromisy                                                                                                                                                                                       |
-| :---------------------------- | :------------------------------------------ | :--------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **IR / infrastruktura kompilatora** | **MLIR (ustalona wersja LLVM)**       | Bezpośrednie generowanie LLVM IR, TVM, XLA/StableHLO | Wielopoziomowa reprezentacja pośrednia: jedna infrastruktura dla optymalizacji funkcyjnych, fuzji operacji tensorowych (`linalg`), bufferization oraz generowania kodu na CPU i GPU. Koszt: wysoki próg wejścia i niestabilne API C++ (stąd ustalona wersja). |
-| **Język implementacji**       | **C++17/20**                                | Rust (z bindingami do C API MLIR)              | Jedynie API C++ MLIR jest kompletne (ODS/TableGen, przepisywanie wzorców, infrastruktura passów). Frontend pozostaje w języku Rust, a granica w postaci formatu JSON rozdziela obie części.                    |
-| **Własny dialekt**            | **dialekt `funcy` (ODS / TableGen)**        | Bezpośredni import do `func`/`arith`           | Leniwość, częściowa aplikacja, typy ADT i efekty pozostają jawne, dzięki czemu optymalizacje operują bezpośrednio na IR, bez konieczności ponownego wyprowadzania tych własności. Koszt: konieczność utrzymania własnych operacji, weryfikatorów i konwersji. |
-| **Operacje tensorowe**        | **`linalg` + `tensor`**                     | Kernele pisane ręcznie, wywołania BLAS         | Dostępne w MLIR element-wise fusion, tiling i wektoryzacja; fuzja grafów DAG jest głównym źródłem oczekiwanego przyspieszenia.                                                                                 |
-| **Generowanie kodu CPU**      | **`vector` z MLIR do LLVM (AVX-512)**       | Wyłącznie automatyczna wektoryzacja LLVM       | Jawna wektoryzacja specjalizowana względem kształtów; wersja skalarna jest utrzymywana w celach porównawczych.                                                                                                   |
-| **Generowanie kodu GPU**      | **`gpu` z MLIR + NVVM (CUDA)**              | Triton, CUDA pisana ręcznie, ROCm              | Potok wspólny ze ścieżką CPU aż do poziomu `linalg`; dostępny sprzęt to NVIDIA (RTX 4050). Obsługa innych producentów może zostać dodana w postaci odrębnych ścieżek loweringu.                                 |
-| **Format przekazania (handoff)** | **JSON**                                 | Protocol Buffers, bytecode MLIR, FlatBuffers   | Format czytelny dla człowieka, łatwy do generowania w języku Rust (`serde`) i do debugowania. Koszt: wolniejsze parsowanie, nieistotne przy przewidywanych rozmiarach programów.                                |
-| **Biblioteka runtime**        | **C/C++ z C ABI, bez zależności od MLIR**   | Interpreter, środowisko zarządzane             | Niewielka i przenośna; wywoływana bezpośrednio z wygenerowanego kodu; wykorzystuje wrappery CUDA runtime z MLIR.                                                                                               |
-| **Budowanie i testy**         | **CMake + lit/FileCheck + GoogleTest**      | Bazel, własne skrypty testowe                  | Standard w projektach MLIR rozwijanych poza głównym repozytorium; każdy pass jest testowany niezależnie na plikach `.mlir`.                                                                                     |
+| Moduł / komponent                   | Wybrana technologia                       | Rozważane alternatywy                                | Uzasadnienie i kompromisy                                                                                                                                                                                                                                     |
+| :---------------------------------- | :---------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **IR / infrastruktura kompilatora** | **MLIR (ustalona wersja LLVM)**           | Bezpośrednie generowanie LLVM IR, TVM, XLA/StableHLO | Wielopoziomowa reprezentacja pośrednia: jedna infrastruktura dla optymalizacji funkcyjnych, fuzji operacji tensorowych (`linalg`), bufferization oraz generowania kodu na CPU i GPU. Koszt: wysoki próg wejścia i niestabilne API C++ (stąd ustalona wersja). |
+| **Język implementacji**             | **C++17/20**                              | Rust (z bindingami do C API MLIR)                    | Jedynie API C++ MLIR jest kompletne (ODS/TableGen, przepisywanie wzorców, infrastruktura passów). Frontend pozostaje w języku Rust, a granica w postaci formatu JSON rozdziela obie części.                                                                   |
+| **Własny dialekt**                  | **dialekt `funcy` (ODS / TableGen)**      | Bezpośredni import do `func`/`arith`                 | Leniwość, częściowa aplikacja, typy ADT i efekty pozostają jawne, dzięki czemu optymalizacje operują bezpośrednio na IR, bez konieczności ponownego wyprowadzania tych własności. Koszt: konieczność utrzymania własnych operacji, weryfikatorów i konwersji. |
+| **Operacje tensorowe**              | **`linalg` + `tensor`**                   | Kernele pisane ręcznie, wywołania BLAS               | Dostępne w MLIR element-wise fusion, tiling i wektoryzacja; fuzja grafów DAG jest głównym źródłem oczekiwanego przyspieszenia.                                                                                                                                |
+| **Generowanie kodu CPU**            | **`vector` z MLIR do LLVM (AVX-512)**     | Wyłącznie automatyczna wektoryzacja LLVM             | Jawna wektoryzacja specjalizowana względem kształtów; wersja skalarna jest utrzymywana w celach porównawczych.                                                                                                                                                |
+| **Generowanie kodu GPU**            | **`gpu` z MLIR + NVVM (CUDA)**            | Triton, CUDA pisana ręcznie, ROCm                    | Potok wspólny ze ścieżką CPU aż do poziomu `linalg`; dostępny sprzęt to NVIDIA (RTX 4050). Obsługa innych producentów może zostać dodana w postaci odrębnych ścieżek loweringu.                                                                               |
+| **Format przekazania (handoff)**    | **JSON**                                  | Protocol Buffers, bytecode MLIR, FlatBuffers         | Format czytelny dla człowieka, łatwy do generowania w języku Rust (`serde`) i do debugowania. Koszt: wolniejsze parsowanie, nieistotne przy przewidywanych rozmiarach programów.                                                                              |
+| **Biblioteka runtime**              | **C/C++ z C ABI, bez zależności od MLIR** | Interpreter, środowisko zarządzane                   | Niewielka i przenośna; wywoływana bezpośrednio z wygenerowanego kodu; wykorzystuje wrappery CUDA runtime z MLIR.                                                                                                                                              |
+| **Budowanie i testy**               | **CMake + lit/FileCheck + GoogleTest**    | Bazel, własne skrypty testowe                        | Standard w projektach MLIR rozwijanych poza głównym repozytorium; każdy pass jest testowany niezależnie na plikach `.mlir`.                                                                                                                                   |
 
 ---
 

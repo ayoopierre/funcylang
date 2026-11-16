@@ -1,7 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-# Point MLIR_DIR at <llvm-build>/lib/cmake/mlir when configuring.  LLVM_DIR is
-# normally inferred from it, but can also be set explicitly for unusual builds.
+# Point MLIR_DIR at <llvm-build>/lib/cmake/mlir when configuring.
 find_package(MLIR REQUIRED CONFIG)
 find_package(LLVM REQUIRED CONFIG)
 
@@ -10,60 +9,92 @@ message(STATUS "Using MLIRConfig.cmake from ${MLIR_DIR}")
 
 list(APPEND CMAKE_MODULE_PATH "${MLIR_CMAKE_DIR}")
 include(AddLLVM)
-include(TableGen)
-include(AddMLIR)
+include(TableGen)        # tablegen(), add_public_tablegen_target()
+include(AddMLIR)         # mlir_tablegen()
 include(HandleLLVMOptions)
 
-set(FUNCY_BACKEND_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
+add_definitions(${LLVM_DEFINITIONS})
 
-# Add sources of the funcylang backend library
-file(GLOB_RECURSE HIR_SRCS
-    CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/lib/hir/*.cpp"
-)
+# All executables go to build/bin (lit finds them there).
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-add_library(funcy_backend
-  ${HIR_SRCS}
-)
-add_library(funcy::backend ALIAS funcy_backend)
+# Set two include paths for TableGen files and normal headers
+set(FUNCY_BACKEND_INCLUDE_DIR           "${CMAKE_CURRENT_SOURCE_DIR}/include")
+set(FUNCY_BACKEND_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/include")
 
-target_include_directories(funcy_backend
-  SYSTEM PUBLIC
-    # MLIR_INCLUDE_DIRS includes both the MLIR source headers and generated
-    # headers from the LLVM build directory (for example, dialect .inc files).
-    ${MLIR_INCLUDE_DIRS}
-    ${LLVM_INCLUDE_DIRS}
-  PUBLIC
-    $<BUILD_INTERFACE:${FUNCY_BACKEND_INCLUDE_DIR}>
-    $<INSTALL_INTERFACE:include>
-)
-target_compile_definitions(funcy_backend PRIVATE ${LLVM_DEFINITIONS})
-target_compile_features(funcy_backend PUBLIC cxx_std_17)
-target_compile_options(funcy_backend PRIVATE -Wall -Wextra -Wpedantic)
-# LLVM's public C++ headers must be compiled with the same RTTI mode as LLVM.
-# Most distribution and source LLVM builds disable RTTI by default.
-if(NOT LLVM_ENABLE_RTTI)
-  target_compile_options(funcy_backend PUBLIC -fno-rtti)
-endif()
-target_link_libraries(funcy_backend
-  PUBLIC
-    MLIRIR
-    MLIRFuncDialect
-    MLIRArithDialect
-    MLIRPass
-    MLIRSupport
-    LLVMSupport
-)
+# In this function we provide given target with all required implementation
+# and header files to work with funcy dialect (funcy implementation provides
+# all the passes and op, type, attr)
+function(funcy_target_defaults target)
+  target_include_directories(${target}
+    SYSTEM PUBLIC
+      ${MLIR_INCLUDE_DIRS}
+      ${LLVM_INCLUDE_DIRS}
+      $<BUILD_INTERFACE:${FUNCY_BACKEND_GENERATED_INCLUDE_DIR}>
+    PUBLIC
+      $<BUILD_INTERFACE:${FUNCY_BACKEND_INCLUDE_DIR}>
+      $<INSTALL_INTERFACE:include>
+  )
+  target_compile_features(${target} PUBLIC cxx_std_17)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
 
+  if(NOT LLVM_ENABLE_RTTI)
+    target_compile_options(${target} PUBLIC -fno-rtti)
+  endif()
+endfunction()
 
-# Example binary
-add_executable(simple_test tools/parse_hir.cpp)
-target_link_libraries(simple_test PRIVATE funcy_backend LLVMOption)
+# Include cmake file with custom MLIR TableGen targets
+# This isolates "implementation" of declarative dialect
+# definitition to a single place.
+add_subdirectory(include/funcy/dialects/funcy) # Only TableGen target
 
-install(TARGETS funcy_backend simple_test
+# Add backend compilation library. Contains HIR parser and
+# non-MLIR helpers. Since we need HIR to funcy translation layer
+# as a helper, this layer also needs headers of funcy dialect.
+file(GLOB_RECURSE HIR_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/lib/hir/*.cpp")
+add_library(funcy_backend ${HIR_SRCS})
+# Provide backend target with TableGen dependent implementation (headers only)
+funcy_target_defaults(funcy_backend)
+target_link_libraries(funcy_backend PUBLIC LLVMSupport)
+
+# Compilation of funcy dialect implementation.
+add_subdirectory(lib/dialects/funcy) # Provides funcy_dialect library
+
+# Conversions itself are on the non-MLIR and MLIR boundary therefore
+# handled separatly as a library. Since use both backend and dialect
+# we note dependency on both those targets.
+add_library(funcy_conversions lib/conversions/hirToFuncy.cpp)
+add_library(funcy::conversions ALIAS funcy_conversions)
+funcy_target_defaults(funcy_conversions)
+target_link_libraries(funcy_conversions PUBLIC funcy_backend funcy_dialect)
+
+# Main HIR to MLIR ecosystem importer. Parse HIR and implement
+# AST walk translating into funcy dialect. Artifacts from this
+# layer are further processed and compiled into binary by funcy_opt.
+add_executable(funcy-import tools/parse_hir.cpp)
+funcy_target_defaults(funcy-import)
+target_link_libraries(funcy-import PRIVATE funcy_conversions)
+
+# Here core MLIR processing happens and actual code is compiled.
+# Since command line tool may grow into more interactive tool kept
+# as a additionally directory.
+add_executable(funcy-opt tools/funcy-opt/funcy-opt.cpp)
+funcy_target_defaults(funcy-opt)
+target_link_libraries(funcy-opt PRIVATE
+  funcy_dialect MLIROptLib MLIRTransforms
+  MLIRArithDialect MLIRFuncDialect MLIRSCFDialect)
+
+# TESTs - run lit tests on TableGen
+add_custom_target(check-funcy
+  COMMAND ${LLVM_TOOLS_BINARY_DIR}/llvm-lit -sv ${CMAKE_CURRENT_SOURCE_DIR}/tests
+          --param funcy_bin=${CMAKE_BINARY_DIR}/bin
+          --param llvm_bin=${LLVM_TOOLS_BINARY_DIR}
+  DEPENDS funcy-opt funcy-import
+  USES_TERMINAL)
+
+install(TARGETS funcy_backend funcy-import
   EXPORT funcy-backend-targets
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
-  RUNTIME DESTINATION bin
-)
+  RUNTIME DESTINATION bin)
 install(DIRECTORY include/ DESTINATION include)
