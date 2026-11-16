@@ -16,7 +16,7 @@ Every function has a name, a list of arguments (local bindings) and a single exp
 }
 ```
 # Local bindings
-Local binding are local variable names represented by an integer unique to the whole program (to not worry about variable name shadowing) along with a usage specifier. They appear as function arguments and variables bound by *let* and *match* expressions.
+Local binding are local variable names represented by an integer unique to the whole program (to not worry about variable name shadowing) along with a usage specifier and type. They appear as function arguments and variables bound by *let* and *match* expressions.
 The possible usage specifiers and their meaning are as follows:
 
 | specifier | name   | meaning                                                                |
@@ -26,10 +26,25 @@ The possible usage specifiers and their meaning are as follows:
 | "1"       | once   | this variable is used exactly once                                     |
 | "S"       | strict | this variable is used one or more times (depending on execution path)  |
 | "L"       | lazy   | this variable is used zero or more times (depending on execution path) |
+
+The possible type specifiers and their meaning are as follows (scalar types are re-used in MLIR compatible manner):
+| mnemonic | name | type |
+| -------- | ---- | ---- |
+| "any" | Any type | Type representing any. Builtins cannot be any-typed, therefore type of any-typed CAF or function may be infered looking at types of internal expressions. Eg. `{ "name": "any" }` |
+| "i32", "i64" | Integer type | Type representing a scalar integer value, eg. `{ "name" : "i32" }` |
+| "f32", "f64" | Floating point type | Type representing a scalar floating point value, eg. `{ "name" : "f32" }` |
+| "i8" | Character type | Type representing a character, eg `{ name : "i8" }` |
+| "tensor" | Tensor type | Type representing a tensor, holds information about shape and underlying datatype, eg. `{ "name" : "tensor", "shape" : [dim1, ...], "datatype" : "f32" }` |
+| "function" | Function type | Since builtin function have to be fully saturated, and we have builtin like `map` which takes a callable as parameter, and type inference propagates from bottom up, we need to specify function type. It should provide argument list and return type, eg. `{ "name": "function", "args": [{...}, ...]}, "ret": {...}}` |
 ```json
 {
 	"loc": n,
-	"usage": "X"
+	"usage": "X",
+	"type" : {
+		"name" : "tensor",
+		"shape" : [2, 2],
+		"datatype" : "i32"
+	}
 }
 ```
 # CAFs
@@ -94,7 +109,7 @@ Calculates the value of the expression "bind" and binds it to the local binding 
 ```json
 {
 	"expr": "let",
-	"loc": {"loc": n, "usage": "X"},
+	"loc": {"loc": n, "usage": "X", "type": {...}},
 	"bind": {...},
 	"body": {...}
 }
@@ -117,7 +132,7 @@ Evaluates the expression "scrutinee" which must return a *pack* value. It then c
 	"alts": [
 		{
 			"tag": t,
-			"binds": [{"loc": n, "usage": "X"}, ...],
+			"binds": [{"loc": n, "usage": "X", "type": {...}}, ...],
 			"body": {...}
 		},
 		...
@@ -192,8 +207,8 @@ Example of a function that adds two integers using the compiler builtin `intadd`
         {
             "name": "add",
             "args": [
-	            {"loc": 0, "usage": "1"},
-	            {"loc": 1, "usage": "1"}
+	            {"loc": 0, "usage": "1", "type" : { "name" : "int" }},
+	            {"loc": 1, "usage": "1", "type" : { "name" : "int" }}
 	        ],
             "body": {
                 "expr": "app",
