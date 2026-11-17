@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::iter::zip;
 
+use vecmap::VecMap;
+
 use crate::ast;
 use crate::err::CompileError;
 
@@ -123,13 +125,13 @@ struct TypeVar(u64);
 struct LclVar(u64);
 
 struct Context {
-    aliases: HashMap<String, TypeAlias>,
-    types: HashMap<String, TypeDecl>,
+    aliases: VecMap<String, TypeAlias>,
+    types: VecMap<String, TypeDecl>,
     ctrsmap: HashMap<String, (Type, Vec<Type>, usize, bool)>,
-    classes: HashMap<String, Class>,
+    classes: VecMap<String, Class>,
     instmap: Vec<(String, Type, Inst)>,
 
-    functypes: HashMap<String, Option<PolyType>>,
+    functypes: VecMap<String, Option<PolyType>>,
     funcs: Vec<(String, Func)>,
 
     varmap: HashMap<String, (TypeVar, Kind, bool)>,
@@ -141,14 +143,14 @@ struct Context {
     currlcl: u64,
 }
 
-pub fn typecheck(prog: &ast::Program) -> Result<(), CompileError> {
+pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<(), CompileError> {
     let mut ctx = Context {
-        aliases: HashMap::new(),
-        types: HashMap::new(),
+        aliases: VecMap::new(),
+        types: VecMap::new(),
         ctrsmap: HashMap::new(),
-        classes: HashMap::new(),
+        classes: VecMap::new(),
         instmap: Vec::new(),
-        functypes: HashMap::new(),
+        functypes: VecMap::new(),
         funcs: Vec::new(),
         varmap: HashMap::new(),
         lclstack: Vec::new(),
@@ -165,8 +167,22 @@ pub fn typecheck(prog: &ast::Program) -> Result<(), CompileError> {
     ctx.load_funcs(prog)?;
     ctx.load_methods(prog)?;
 
-    for (name, typ) in ctx.functypes.iter() {
-        println!("{} :: {}", name, typ.as_ref().unwrap());
+    if pkinds {
+        for (name, typdecl) in ctx.types.iter() {
+            eprintln!("{} :: {}", name, typdecl.kind);
+        }
+        for (name, alias) in ctx.aliases.iter() {
+            eprintln!("{} :: {}", name, alias.kind);
+        }
+        for (name, class) in ctx.classes.iter() {
+            eprintln!("{} :: {}", name, class.kind);
+        }
+    }
+
+    if ptypes {
+        for (name, typ) in ctx.functypes.iter() {
+            eprintln!("{} :: {}", name, typ.as_ref().unwrap());
+        }
     }
 
     Ok(())

@@ -26,6 +26,18 @@ struct Options {
     #[arg(short, value_name="PATH")]
     output: Option<PathBuf>,
 
+    /// Print kinds of all types
+    #[arg(long)]
+    pkinds: bool,
+
+    /// Print types of all functions
+    #[arg(long)]
+    ptypes: bool,
+
+    /// Print IR passed to backend
+    #[arg(long)]
+    pfuncs: bool,
+
     /// Compile with the (limited) rust backend
     #[cfg(feature = "backend")]
     #[arg(long)]
@@ -89,7 +101,7 @@ fn run() -> Result<(), CompileError> {
 
     prog.deinfix()?;
 
-    tir::typecheck(&prog)?;
+    tir::typecheck(&prog, opts.pkinds, opts.ptypes)?;
 
     #[cfg(feature = "backend")]
     if opts.rustbackend {
