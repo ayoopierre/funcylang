@@ -1,0 +1,768 @@
+% Funcylang -- 20 minute project presentation (two speakers)
+% Part I  (~10 min): the language, the functional paradigm and its guarantees
+% Part II (~10 min): MLIR, compilation pipeline, functional -> SSA translation
+%
+% Build: make   (or: pdflatex main.tex && pdflatex main.tex)
+
+\documentclass[10pt,aspectratio=169]{beamer}
+
+% ---------------------------------------------------------------- colours
+\definecolor{fgreen}{HTML}{2E7D32}
+\definecolor{fblue}{HTML}{1565C0}
+\definecolor{forange}{HTML}{E65100}
+\definecolor{fgray}{HTML}{6B6B6B}
+\definecolor{codebg}{HTML}{F5F5F5}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\insertframenumber\hspace{2mm}\vspace{2mm}}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercolor{block title}{bg=fblue!15, fg=black}
+\setbeamercolor{block body}{bg=fblue!5}
+\setbeamercolor{block title alerted}{bg=forange!20, fg=black}
+\setbeamercolor{block body alerted}{bg=forange!6}
+\setbeamercolor{block title example}{bg=fgreen!18, fg=black}
+\setbeamercolor{block body example}{bg=fgreen!6}
+\AtBeginSection[]{\begin{frame}[plain,noframenumbering]\vfill\centering
+  {\usebeamerfont{title}\usebeamercolor[fg]{title}\insertsectionhead\par}\vfill\end{frame}}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc}
+
+% ---------------------------------------------------------------- listings
+\lstdefinelanguage{funcy}{
+  morekeywords={data,let,in,if,then,else,case,of,where,do,map,fold,zipWith,
+                generate,fill,zeros,iota,print,readTensor,Tensor,IO,f32,f64,i32,bool},
+  sensitive=true,
+  morecomment=[l]{--},
+  morestring=[b]",
+}
+\lstdefinelanguage{mlir}{
+  morekeywords={func.func,return,arith.addi,arith.subi,arith.cmpi,arith.cmpf,arith.minimumf,
+                arith.constant,arith.select,scf.if,scf.yield,scf.while,scf.condition,
+                linalg.generic,linalg.yield,tensor.empty},
+  sensitive=true,
+  morecomment=[l]{//},
+  alsoletter={.},
+}
+\lstdefinelanguage{cc}{
+  morekeywords={void,for,int,float,return,const},
+  sensitive=true,
+  morecomment=[l]{//},
+}
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{fblue}\bfseries,
+  commentstyle=\color{fgray}\itshape,
+  stringstyle=\color{forange},
+  backgroundcolor=\color{codebg},
+  frame=none,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt,
+  framexleftmargin=4pt,
+  aboveskip=2pt,
+  belowskip=2pt,
+}
+
+% ---------------------------------------------------------------- tikz styles
+\tikzset{
+  stage/.style={draw, rounded corners=2pt, fill=codebg, align=center,
+                font=\scriptsize, minimum height=6mm, inner sep=3pt},
+  fe/.style={stage, draw=fgreen, fill=fgreen!8},
+  be/.style={stage, draw=fblue, fill=fblue!8},
+  hw/.style={stage, draw=forange, fill=forange!10},
+  arr/.style={-{Stealth[length=2mm]}, thick, fgray},
+}
+
+% ---------------------------------------------------------------- title
+\title{Funcylang}
+\subtitle{A functional language for tensor computation,\\
+          compiled through MLIR to CPU and GPU}
+\author{Wiktor Pańczak \and Mikołaj Matałowski}
+\institute{Engineering Degree Project -- Faculty of MiNI, Warsaw University of Technology\\
+           Supervisor: mgr inż.\ Paweł Sobótka}
+\date{November 2026}
+
+\begin{document}
+
+\maketitle
+
+% =====================================================================
+\begin{frame}{Agenda}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{fgreen}Part I -- Why functional?} \hfill {\scriptsize\color{fgray}$\sim$10 min}
+      \begin{enumerate}
+        \item What is funcylang?
+        \item What is a functional language?
+        \item Functional vs.\ imperative
+        \item What does the functional model guarantee?
+        \item Why it fits tensor computation
+      \end{enumerate}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{fblue}Part II -- How do we compile it?} \hfill {\scriptsize\color{fgray}$\sim$10 min}
+      \begin{enumerate}
+        \setcounter{enumi}{5}
+        \item Why MLIR?
+        \item From source to executable
+        \item Functional code $\rightarrow$ SSA
+        \item Closures, laziness, tensors
+        \item Status and next steps
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Part I -- Why functional?}
+% =====================================================================
+
+\begin{frame}{What is funcylang?}
+  \begin{alertblock}{Project goal}
+    A \textbf{statically typed, Haskell-like functional language} with
+    \textbf{built-in tensors}, compiled to fast code for both \textbf{CPU} and \textbf{GPU}.
+  \end{alertblock}
+  \vspace{0.5em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Key features}
+      \begin{itemize}\small
+        \item Haskell syntax: functions, lambdas, \texttt{let}, pattern matching, algebraic data types
+        \item Types are inferred -- annotations are optional
+        \item Tensors are a first-class type, with their \textbf{shape in the type}
+        \item Tensor intrinsics: \texttt{map}, \texttt{zipWith}, \texttt{fold}, \texttt{generate}, \ldots
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Success criterion}
+      \begin{itemize}\small
+        \item Tensor programs run \textbf{faster than hand-written C at \texttt{-O3}}
+        \item Also compared against NumPy and PyTorch
+        \item Targets: x86-64 CPU (AVX-512) and NVIDIA GPU
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{A taste of the language}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+\begin{lstlisting}[language=funcy]
+-- a tensor with a static shape
+weights :: Tensor f32 [2, 3]
+weights = [[1.0, 2.0, 3.0],
+           [4.0, 5.0, 6.0]]
+
+scaled = weights .* 2.0   -- inferred: Tensor f32 [2, 3]
+
+-- one definition for every shape [n, m]
+relu :: Tensor f32 [n, m] -> Tensor f32 [n, m]
+relu t = map (\x -> if x > 0.0 then x else 0.0) t
+
+-- side effects only inside IO
+main = do
+  t <- readTensor "in.txt" :: IO (Tensor f32 [128, 128])
+  print (relu (t .* 2.0))
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \small
+      \begin{itemize}
+        \item Looks like Haskell, but tensors are built in.
+        \item The \textbf{shape is part of the type} -- only inputs need annotations.
+        \item \texttt{relu} is written once and works for any shape \texttt{[n, m]}.
+        \item Reading files and printing live in \texttt{IO}; everything else is pure.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{What is a functional language?}
+  A program is a set of \textbf{expressions} to evaluate,\\
+  not a sequence of \textbf{statements} that change memory.
+  \vspace{0.6em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \item \textbf{Pure functions} -- the result depends only on the arguments
+        \item \textbf{Immutability} -- a name is bound once and never changes
+        \item \textbf{Functions are values} -- passed, returned, partially applied
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \item \textbf{Recursion} instead of loops
+        \item \textbf{Algebraic data types} + pattern matching
+        \item \textbf{Laziness} -- values computed only when needed
+        \item \textbf{Effects are explicit} -- IO is visible in the type
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vspace{0.8em}
+  \begin{exampleblock}{Mathematical view}
+    A function in funcylang behaves like a function in mathematics:
+    $f(x)$ always gives the same result for the same $x$.
+  \end{exampleblock}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Functional vs.\ imperative}
+  \centering\small \texttt{y = relu(a * x + b)} \quad on vectors of length $N$
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Imperative (C)} -- \emph{how} to compute
+\begin{lstlisting}[language=cc]
+void f(float *y, const float *a,
+       const float *x, const float *b, int n) {
+  for (int i = 0; i < n; i++) {
+    float t = a[i] * x[i] + b[i];
+    y[i] = t > 0 ? t : 0;
+  }
+}
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Functional (funcylang)} -- \emph{what} to compute
+\begin{lstlisting}[language=funcy]
+f :: Tensor f32 [n] -> Tensor f32 [n]
+  -> Tensor f32 [n] -> Tensor f32 [n]
+f a x b = relu (a .* x + b)
+\end{lstlisting}
+    \end{column}
+  \end{columns}
+  \vspace{0.2em}
+  {\centering\small
+  \begin{tabular}{lll}
+    \toprule
+     & \textbf{Imperative} & \textbf{Functional} \\
+    \midrule
+    Unit of work      & statement that changes state & expression that produces a value \\
+    Variables         & memory cells, can be overwritten & names for values, bound once \\
+    Execution order   & fixed by the programmer      & only by data dependencies \\
+    Side effects      & anywhere                     & only where the type says so (\texttt{IO}) \\
+    Loops             & \texttt{for}, \texttt{while} & recursion, \texttt{map}, \texttt{fold} \\
+    \bottomrule
+  \end{tabular}\par}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Guarantee 1: purity -- equal expressions are interchangeable}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Functional}
+\begin{lstlisting}[language=funcy]
+y = f x + f x
+-- is always the same as
+y = let v = f x in v + v
+
+map f (map g t)
+-- is always the same as
+map (\e -> f (g e)) t
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item The compiler may \textbf{share}, \textbf{duplicate}, \textbf{reorder} or \textbf{merge} computations.
+        \item Two passes over a tensor become one -- no temporary tensor.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Imperative}
+\begin{lstlisting}[language=cc]
+int y = rand() + rand();
+// NOT the same as
+int v = rand(); int y = v + v;
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item Any call may read or write global state.
+        \item The compiler must prove a function is side-effect free before touching it -- often it cannot.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vspace{0.2em}
+  \begin{exampleblock}{Referential transparency}
+    An expression can always be replaced by its value.
+    This is what makes aggressive optimisation \textbf{safe by construction}.
+  \end{exampleblock}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Guarantee 2: immutability -- no aliasing, safe parallelism}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Imperative}
+\begin{lstlisting}[language=cc]
+void scale(float *dst, const float *src, int n) {
+  for (int i = 0; i < n; i++)
+    dst[i] = 2 * src[i];   // may dst overlap src?
+}
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item If \texttt{dst} and \texttt{src} overlap, iteration order matters.
+        \item The compiler must add runtime checks or give up on vectorising / parallelising.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Functional}
+\begin{lstlisting}[language=funcy]
+scale t = map (\x -> 2 * x) t
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item \texttt{t} can never change -- the result is a \textbf{new} value.
+        \item Every element is independent: any order, any number of threads, CPU or GPU.
+        \item Memory reuse is still possible: if the compiler knows \texttt{t} is \emph{used only once},
+              it may overwrite it in place -- invisible to the programmer.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Guarantee 3: static types and shapes -- errors before running}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+\begin{lstlisting}[language=funcy]
+matmul :: Tensor f32 [n, k] -> Tensor f32 [k, m]
+       -> Tensor f32 [n, m]
+
+a :: Tensor f32 [2, 3]
+b :: Tensor f32 [2, 3]
+
+c = matmul a b
+\end{lstlisting}
+      \vspace{0.3em}
+\begin{lstlisting}
+error: shape mismatch in argument 2 of `matmul`
+  expected: Tensor f32 [3, m]   (k = 3)
+  found:    Tensor f32 [2, 3]
+\end{lstlisting}
+      {\tiny\color{fgray} (illustrative message)}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \small
+      \begin{itemize}
+        \item Hindley--Milner type inference, extended with tensor shapes
+        \item Shape mismatches are \textbf{compile-time errors}, not runtime crashes
+          (unlike NumPy / PyTorch)
+        \item No implicit conversions: mixing \texttt{i32} and \texttt{f64} is an error
+        \item A well-typed program never fails with a type error at runtime
+        \item For the compiler: every shape is known $\Rightarrow$ fully specialised code,
+              no runtime checks
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Guarantee 4: effects are explicit, tensor code terminates}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+\begin{lstlisting}[language=funcy]
+main = do
+  t <- readTensor "in.txt"   -- effect
+  let r = relu (t .* 2.0)    -- pure
+  print r                    -- effect
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item Effects (IO) are \textbf{marked in the type} and executed in a fixed order.
+        \item Everything between them is pure: the compiler decides \emph{where} (CPU/GPU) and
+              \emph{when} to compute it.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Bounded recursion inside tensor ops}
+      \begin{itemize}\small
+        \item Functions passed to \texttt{map}, \texttt{fold}, \texttt{generate}, \ldots{}
+              may not use unbounded recursion.
+        \item Checked statically -- otherwise a \alert{compile-time error}.
+        \item Guarantees that every element computation \textbf{terminates} and can be turned into
+              a loop body or a GPU thread.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Why this model for tensor computation?}
+  \begin{columns}[c]
+    \begin{column}{0.58\textwidth}
+      \small
+      \begin{tabular}{p{0.38\linewidth}p{0.55\linewidth}}
+        \toprule
+        \textbf{Guarantee} & \textbf{What the compiler can do} \\
+        \midrule
+        Purity        & fuse, reorder, share computations \\
+        Immutability  & parallelise without alias analysis \\
+        Static shapes & generate specialised kernels \\
+        Explicit IO   & know where pure regions start and end \\
+        Bounded recursion & map element functions to loops / GPU threads \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=5mm and 4mm, font=\scriptsize]
+        \node[be] (a) {a};
+        \node[be, right=of a] (x) {x};
+        \node[be, right=of x] (b) {b};
+        \node[stage, below=6mm of $(a)!0.5!(x)$] (mul) {\texttt{.*}};
+        \node[stage, below=of $(mul)!0.5!(b)$, yshift=-1mm] (add) {\texttt{+}};
+        \node[stage, below=of add] (relu) {\texttt{relu}};
+        \node[hw, below=of relu] (y) {y};
+        \draw[arr] (a) -- (mul); \draw[arr] (x) -- (mul);
+        \draw[arr] (mul) -- (add); \draw[arr] (b) |- (add);
+        \draw[arr] (add) -- (relu); \draw[arr] (relu) -- (y);
+        \begin{scope}[on background layer]
+          \node[draw=fgreen, dashed, rounded corners, fit=(mul)(add)(relu), inner sep=3pt,
+                label={[font=\tiny, fgreen, align=left]right:one fused\\loop / kernel}] {};
+        \end{scope}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \vspace{0.6em}
+  \begin{alertblock}{Key insight}
+    A pure tensor expression \textbf{already is a dataflow graph}. The programmer writes \emph{what} to compute;
+    the compiler is free to decide \emph{how} -- which is exactly what is needed to target both CPU and GPU
+    from the same source.
+  \end{alertblock}
+\end{frame}
+
+% =====================================================================
+\section{Part II -- How do we compile it?}
+% =====================================================================
+
+\begin{frame}{Why MLIR?}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \small
+      \textbf{The challenge:} go from \emph{very high level} (lazy functions on whole tensors)
+      to \emph{very low level} (SIMD instructions, GPU threads).
+
+      \vspace{0.4em}
+      \textbf{MLIR} -- Multi-Level IR, part of the LLVM project:
+      \begin{itemize}\small
+        \item One framework, many abstraction levels called \textbf{dialects}
+        \item We add our own dialect (\texttt{funcy}) and reuse the existing ones
+        \item \textbf{Progressive lowering}: many small, testable steps
+        \item Tensor optimisations and CPU + GPU code generation already exist
+      \end{itemize}
+
+      \textbf{Alternatives:} LLVM IR directly (too low-level, no tensors or GPUs);
+      TVM, XLA (tensor-only, no closures, laziness or ADTs).
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=3mm, font=\scriptsize]
+        \node[fe, minimum width=40mm] (l1) {\texttt{funcy}\\\tiny functions, closures, laziness};
+        \node[be, minimum width=40mm, below=of l1] (l2) {\texttt{func}, \texttt{scf}, \texttt{arith}\\\tiny functions, loops, arithmetic};
+        \node[be, minimum width=40mm, below=of l2] (l3) {\texttt{linalg}, \texttt{tensor}\\\tiny whole-tensor operations};
+        \node[hw, minimum width=19mm, below=of l3.south west, anchor=north west] (l4) {\texttt{vector}\\\tiny SIMD};
+        \node[hw, minimum width=19mm, below=of l3.south east, anchor=north east] (l5) {\texttt{gpu}\\\tiny kernels};
+        \node[stage, minimum width=40mm, below=of l4.south west, anchor=north west] (l6) {LLVM / NVVM\\\tiny machine code};
+        \draw[arr] (l1) -- (l2); \draw[arr] (l2) -- (l3);
+        \draw[arr] (l3.south -| l4) -- (l4); \draw[arr] (l3.south -| l5) -- (l5);
+        \draw[arr] (l4) -- (l6.north -| l4); \draw[arr] (l5) -- (l6.north -| l5);
+        \draw[arr, fgray!60] ([xshift=-4mm]l1.north west) -- node[left, font=\tiny, rotate=90, anchor=south] {abstraction} ([xshift=-4mm]l6.south west);
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{From source to executable}
+  \centering
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[fe] (src) {source\\\texttt{.fl}};
+    \node[fe, right=of src] (front) {Frontend (Rust)\\\tiny parse, type check,\\\tiny functional optimisations};
+    \node[fe, right=of front] (hir) {HIR\\\tiny JSON};
+    \node[be, right=8mm of hir] (funcy) {\texttt{funcy}\\dialect};
+    \node[be, right=of funcy] (std) {standard\\dialects};
+    \node[hw, right=8mm of std, yshift=5mm] (cpu) {CPU};
+    \node[hw, right=8mm of std, yshift=-5mm] (gpu) {GPU};
+    \draw[arr] (src) -- (front); \draw[arr] (front) -- (hir);
+    \draw[arr] (hir) -- (funcy); \draw[arr] (funcy) -- (std);
+    \draw[arr] (std.east) -- (cpu.west); \draw[arr] (std.east) -- (gpu.west);
+    \node[fit=(src)(front)(hir), draw=fgreen, dashed, rounded corners, inner sep=2mm,
+          label={[font=\tiny, fgreen]below:Frontend: functional world}] {};
+    \node[fit=(funcy)(std)(cpu)(gpu), draw=fblue, dashed, rounded corners, inner sep=2mm,
+          label={[font=\tiny, fblue]below:Backend: C++ on MLIR}] {};
+  \end{tikzpicture}
+  \vspace{0.8em}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{HIR -- the hand-off format}
+      \begin{itemize}\small
+        \item A small, lazy, functional core language
+        \item Every nested function is lifted to the top level
+        \item Each variable carries a \textbf{usage} hint: unused / maybe / once / always / many
+        \item Backend works \emph{out of context}: everything global comes from the frontend
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{The \texttt{funcy} dialect}
+      \begin{itemize}\small
+        \item Keeps the functional concepts \emph{explicit}: lazy values, closures, ADTs, IO ordering
+        \item Each lowering step removes one of them
+        \item What cannot be removed is handled by a small runtime library
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Program = control-flow graph of dataflow blocks}
+  \begin{columns}[c]
+    \begin{column}{0.45\textwidth}
+      \centering
+      \begin{tikzpicture}[font=\scriptsize, node distance=7mm]
+        \node[be, minimum width=26mm, minimum height=9mm] (n1) {DAG$_1$\\\tiny fused tensor ops};
+        \node[stage, diamond, aspect=2, inner sep=1pt, below=5mm of n1] (c) {\tiny \texttt{if} on value};
+        \node[be, minimum width=20mm, minimum height=9mm, below=6mm of c, xshift=-13mm] (n2) {DAG$_2$};
+        \node[be, minimum width=20mm, minimum height=9mm, below=6mm of c, xshift=13mm] (n3) {DAG$_3$};
+        \node[hw, below=20mm of c] (io) {IO: \texttt{print}};
+        \draw[arr] (n1) -- (c);
+        \draw[arr] (c) -- (n2); \draw[arr] (c) -- (n3);
+        \draw[arr] (n2) -- (io); \draw[arr] (n3) -- (io);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \small
+      \textbf{Blocks:} large graphs of pure tensor computation, each compiled into one
+      kernel (CPU loop nest or GPU kernel).
+
+      \vspace{0.5em}
+      \textbf{Block boundaries} -- where the pure graph must stop:
+      \begin{itemize}
+        \item a branch on a value known only at runtime
+        \item a call to a recursive function
+        \item an IO operation
+      \end{itemize}
+
+      \vspace{0.5em}
+      \textbf{Host code} walks the graph, launches kernels and moves data --
+      compiled to native code as well, not interpreted.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Functional code is almost SSA already}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{SSA -- Static Single Assignment}\\
+      \small Form used inside every modern compiler (LLVM, GCC, MLIR):
+      each value is defined \textbf{exactly once}.
+      \vspace{0.3em}
+      \begin{columns}[T]
+        \begin{column}{0.45\linewidth}
+\begin{lstlisting}[language=cc]
+x = 1;
+x = x + 2;
+y = x * x;
+\end{lstlisting}
+        \end{column}
+        \begin{column}{0.5\linewidth}
+\begin{lstlisting}[language=cc]
+x1 = 1;
+x2 = x1 + 2;
+y1 = x2 * x2;
+\end{lstlisting}
+        \end{column}
+      \end{columns}
+      \vspace{0.3em}
+      \small An imperative compiler must \emph{rename} variables to get here.
+      A functional program has single assignment \textbf{by definition}.
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \textbf{How constructs map}\\[0.3em]
+      \small
+      \begin{tabular}{ll}
+        \toprule
+        \textbf{Funcylang} & \textbf{MLIR} \\
+        \midrule
+        \texttt{let x = e in \ldots} & SSA value \\
+        \texttt{if} expression & \texttt{scf.if} with a result \\
+        tail recursion & \texttt{scf.while} loop \\
+        \texttt{+}, \texttt{*}, \ldots & \texttt{arith} ops \\
+        \texttt{map}, \texttt{fold}, \ldots & \texttt{linalg} ops \\
+        closures, laziness & \texttt{funcy} $\rightarrow$ runtime \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Example: \texttt{if} and recursion}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+\begin{lstlisting}[language=funcy]
+clamp lo hi x =
+  if x < lo then lo else min x hi
+\end{lstlisting}
+\begin{lstlisting}[language=mlir]
+%c = arith.cmpf olt, %x, %lo : f64
+%r = scf.if %c -> (f64) {
+  scf.yield %lo : f64
+} else {
+  %m = arith.minimumf %x, %hi : f64
+  scf.yield %m : f64
+}
+\end{lstlisting}
+      \small \texttt{if} is an \emph{expression}: both branches \texttt{yield} a value.
+    \end{column}
+    \begin{column}{0.48\textwidth}
+\begin{lstlisting}[language=funcy]
+sumTo acc n =
+  if n == 0 then acc else sumTo (acc + n) (n - 1)
+\end{lstlisting}
+\begin{lstlisting}[language=mlir]
+%r:2 = scf.while (%acc = %a0, %n = %n0) ... {
+  %go = arith.cmpi ne, %n, %c0 : i64
+  scf.condition(%go) %acc, %n : i64, i64
+} do {
+^bb0(%acc: i64, %n: i64):
+  %acc2 = arith.addi %acc, %n : i64
+  %n2   = arith.subi %n, %c1 : i64
+  scf.yield %acc2, %n2 : i64, i64
+}
+\end{lstlisting}
+      \small A self tail call becomes a \textbf{loop}; its arguments become loop variables.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Removing functional overhead: closures and laziness}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Functions as values}
+\begin{lstlisting}[language=funcy]
+add a b = a + b
+inc = add 1        -- closure {add, [1]}
+r   = inc y
+\end{lstlisting}
+      \small
+      \begin{enumerate}
+        \item \texttt{inc y} -- call through a closure
+        \item $\rightarrow$ \texttt{add 1 y} -- known direct call
+        \item $\rightarrow$ \texttt{1 + y} -- inlined
+      \end{enumerate}
+      \texttt{map f} is copied for each concrete \texttt{f} (like C++ templates), so the
+      element function ends up inside the loop.
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Laziness}
+\begin{lstlisting}[language=funcy]
+g a c = let x = expensive a
+        in if c then x else 0
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item By default \texttt{x} is a \textbf{thunk}: a suspended computation, evaluated on first use
+        \item Usage hints say if a value is \emph{surely used} $\Rightarrow$ compute it eagerly, no thunk
+        \item Otherwise move it into the branch that needs it
+        \item What remains (unknown calls, real laziness) is handled by the runtime library
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Tensors: from \texttt{map} to CPU and GPU}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+\begin{lstlisting}[language=funcy]
+relu t = map (\x -> if x > 0.0 then x else 0.0) t
+\end{lstlisting}
+      \centering $\Downarrow$
+\begin{lstlisting}[language=mlir]
+%r = linalg.generic {iterator_types = ["parallel", "parallel"]}
+       ins(%t : tensor<512x256xf32>) outs(...) {
+  ^bb0(%x: f32, %o: f32):
+    %y = arith.select (%x > 0), %x, 0     // simplified
+    linalg.yield %y : f32
+}
+\end{lstlisting}
+      \vspace{0.3em}
+      \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+        \node[be] (l) {\texttt{linalg}};
+        \node[hw, right=10mm of l, yshift=4mm] (c) {CPU: 16 floats per AVX-512 instruction};
+        \node[hw, right=10mm of l, yshift=-4mm] (g) {GPU: one thread per element};
+        \draw[arr] (l.east) -- (c.west); \draw[arr] (l.east) -- (g.west);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \small
+      \begin{itemize}
+        \item The lambda becomes the loop body; the shape comes from the type
+        \item \texttt{"parallel"}: iterations are independent -- guaranteed by purity
+        \item Neighbouring operations in one block are \textbf{fused} into one loop
+        \item Tensors are turned into buffers; ``used once'' values are updated in place
+        \item Same \texttt{linalg} code feeds \textbf{both} the CPU and the GPU path
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Status and next steps}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Done / in progress}
+      \begin{itemize}\small
+        \item Requirements, architecture and the HIR format
+        \item Frontend in Rust: parser, type checker with tensor shapes
+        \item Backend skeleton: build system, HIR loader
+        \item \texttt{funcy} dialect -- work in progress
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Next}
+      \begin{itemize}\small
+        \item First milestone: strict subset (no laziness, no ADTs) compiled end to end
+        \item Tensor operations: CPU first, then GPU
+        \item Dataflow block formation
+        \item Benchmarks vs.\ C \texttt{-O3}, NumPy, PyTorch
+      \end{itemize}
+      \vspace{0.4em}
+      \textbf{Future work}
+      \begin{itemize}\small
+        \item Speculative execution of blocks
+        \item Dynamic shapes, AMD GPUs, hardware (HDL) generation
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item \textbf{Funcylang}: a Haskell-like, statically typed language with tensors as first-class values.
+    \item \textbf{Functional} because its guarantees -- purity, immutability, static shapes,
+          explicit effects -- let the compiler fuse and parallelise safely.
+    \item \textbf{MLIR} because one multi-level framework takes us from functional code
+          all the way to CPU and GPU machine code.
+    \item \textbf{Translation}: functional code is almost SSA already; \texttt{if} and recursion become
+          structured control flow, closures and laziness are optimised away where possible,
+          tensor operations become parallel loops.
+  \end{itemize}
+  \vspace{1em}
+  \centering \Large Thank you -- questions?
+\end{frame}
+
+\end{document}

@@ -1,0 +1,740 @@
+% Funcylang -- 20-minutowa prezentacja projektu (dwóch prelegentów)
+% Część I  (~10 min): język, paradygmat funkcyjny i jego gwarancje
+% Część II (~10 min): MLIR, potok kompilacji, tłumaczenie kodu funkcyjnego do SSA
+%
+% Budowanie: make   (lub: pdflatex main.tex && pdflatex main.tex)
+
+\documentclass[10pt,aspectratio=169]{beamer}
+
+% ---------------------------------------------------------------- kolory
+\definecolor{fgreen}{HTML}{2E7D32}
+\definecolor{fblue}{HTML}{1565C0}
+\definecolor{forange}{HTML}{E65100}
+\definecolor{fgray}{HTML}{6B6B6B}
+\definecolor{codebg}{HTML}{F5F5F5}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\insertframenumber\hspace{2mm}\vspace{2mm}}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercolor{block title}{bg=fblue!15, fg=black}
+\setbeamercolor{block body}{bg=fblue!5}
+\setbeamercolor{block title alerted}{bg=forange!20, fg=black}
+\setbeamercolor{block body alerted}{bg=forange!6}
+\setbeamercolor{block title example}{bg=fgreen!18, fg=black}
+\setbeamercolor{block body example}{bg=fgreen!6}
+\AtBeginSection[]{\begin{frame}[plain,noframenumbering]\vfill\centering
+  {\usebeamerfont{title}\usebeamercolor[fg]{title}\insertsectionhead\par}\vfill\end{frame}}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[polish]{babel}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc,babel}
+
+% ---------------------------------------------------------------- listings
+\lstdefinelanguage{funcy}{
+  morekeywords={data,let,in,if,then,else,case,of,where,do,map,fold,zipWith,
+                generate,fill,zeros,iota,print,readTensor,Tensor,IO,f32,f64,i32,bool},
+  sensitive=true,
+  morecomment=[l]{--},
+  morestring=[b]",
+}
+\lstdefinelanguage{mlir}{
+  morekeywords={func.func,return,arith.addi,arith.subi,arith.cmpi,arith.cmpf,arith.minimumf,
+                arith.constant,arith.select,scf.if,scf.yield,scf.while,scf.condition,
+                linalg.generic,linalg.yield,tensor.empty},
+  sensitive=true,
+  morecomment=[l]{//},
+  alsoletter={.},
+}
+\lstdefinelanguage{cc}{
+  morekeywords={void,for,int,float,return,const},
+  sensitive=true,
+  morecomment=[l]{//},
+}
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{fblue}\bfseries,
+  commentstyle=\color{fgray}\itshape,
+  stringstyle=\color{forange},
+  backgroundcolor=\color{codebg},
+  frame=none,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt,
+  framexleftmargin=4pt,
+  aboveskip=2pt,
+  belowskip=2pt,
+  extendedchars=true,
+  literate={ą}{{\k{a}}}1 {ć}{{\'c}}1 {ę}{{\k{e}}}1 {ł}{{\l{}}}1 {ń}{{\'n}}1
+           {ó}{{\'o}}1 {ś}{{\'s}}1 {ź}{{\'z}}1 {ż}{{\.z}}1
+           {Ą}{{\k{A}}}1 {Ć}{{\'C}}1 {Ę}{{\k{E}}}1 {Ł}{{\L{}}}1 {Ń}{{\'N}}1
+           {Ó}{{\'O}}1 {Ś}{{\'S}}1 {Ź}{{\'Z}}1 {Ż}{{\.Z}}1,
+}
+
+% ---------------------------------------------------------------- style tikz
+\tikzset{
+  stage/.style={draw, rounded corners=2pt, fill=codebg, align=center,
+                font=\scriptsize, minimum height=6mm, inner sep=3pt},
+  fe/.style={stage, draw=fgreen, fill=fgreen!8},
+  be/.style={stage, draw=fblue, fill=fblue!8},
+  hw/.style={stage, draw=forange, fill=forange!10},
+  arr/.style={-{Stealth[length=2mm]}, thick, fgray},
+}
+
+% ---------------------------------------------------------------- tytuł
+\title{Funcylang}
+\subtitle{Język funkcyjny do obliczeń tensorowych,\\
+          z wielopoziomową reprezentacją pośrednią \\
+          i generowaniem kodu na architektury CPU i GPU}
+\author{Wiktor Pańczak \and Mikołaj Matałowski}
+\institute{Projekt inżynierski -- Wydział MiNI, Politechnika Warszawska\\
+           Promotor: mgr inż.\ Paweł Sobótka}
+\date{Listopad 2026}
+
+\begin{document}
+
+\maketitle
+
+% =====================================================================
+\begin{frame}{Plan prezentacji}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{fgreen}Część I -- Dlaczego funkcyjnie?} \hfill {\scriptsize\color{fgray}$\sim$10 min}
+      \begin{enumerate}
+        \item Czym jest funcylang?
+        \item Czym jest język funkcyjny?
+        \item Programowanie funkcyjne a imperatywne
+        \item Jakie gwarancje daje model funkcyjny?
+        \item Dlaczego pasuje do obliczeń tensorowych
+      \end{enumerate}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{fblue}Część II -- Jak to kompilujemy?} \hfill {\scriptsize\color{fgray}$\sim$10 min}
+      \begin{enumerate}
+        \setcounter{enumi}{5}
+        \item Dlaczego MLIR?
+        \item Od kodu źródłowego do pliku wykonywalnego
+        \item Kod funkcyjny $\rightarrow$ SSA
+        \item Domknięcia, leniwość, tensory
+        \item Stan prac i kolejne kroki
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Część I -- Dlaczego funkcyjnie?}
+% =====================================================================
+
+\begin{frame}{Czym jest funcylang?}
+  \begin{alertblock}{Cel projektu}
+    \textbf{Statycznie typowany język funkcyjny o składni wzorowanej na Haskellu},
+    z \textbf{wbudowanymi tensorami}, kompilowany do wydajnego kodu na \textbf{CPU} i \textbf{GPU}.
+  \end{alertblock}
+  \vspace{0.5em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Najważniejsze cechy}
+      \begin{itemize}\small
+        \item Składnia Haskella: funkcje, lambdy, \texttt{let}, dopasowanie wzorców, algebraiczne typy danych
+        \item Typy są wnioskowane -- adnotacje są opcjonalne
+        \item Wbudowany typ tensorowy dla prymitywów, kształt będący częścią typu
+        \item Wbudowane operacje tensorowe: \texttt{map}, \texttt{emap}, \texttt{matmul}, \texttt{...}
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Kryterium sukcesu}
+      \begin{itemize}\small
+        \item Wielo-tensorowe wyrażenia działają szybciej niż ręcznie napisany kod C z \texttt{-O3}
+        \item Porównanie także z NumPy i PyTorch
+        \item Platformy docelowe: CPU x86-64 (AVX-512) oraz GPU NVIDIA (potencjalnie ROCm AMD)
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Przykład kodu}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+\begin{lstlisting}[language=funcy]
+-- tensor o statycznym kształcie
+weights :: Tensor f32 [2, 3]
+weights = [[1.0, 2.0, 3.0],
+           [4.0, 5.0, 6.0]]
+
+scaled = weights .* 2.0
+
+-- jedna definicja dla każdego kształtu [n, m]
+relu :: Tensor f32 [n, m] -> Tensor f32 [n, m]
+relu t = map (\x -> if x > 0.0 then x else 0.0) t
+
+-- efekty uboczne tylko wewnątrz IO
+main = do
+  t <- readTensor "in.txt" :: IO (Tensor f32 [128, 128])
+  print (relu (t .* 2.0))
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \small
+      \begin{itemize}
+        \item Wygląda jak Haskell, ale tensory są wbudowane w język.
+        \item \textbf{Kształt jest częścią typu} -- adnotacji wymagają tylko dane wejściowe.
+        \item \texttt{relu} piszemy raz i działa dla dowolnego kształtu \texttt{[n, m]}.
+        \item Odczyt plików i wypisywanie żyją w \texttt{IO}; cała reszta jest czysta.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Czym jest język funkcyjny?}
+  Program to zbiór \textbf{wyrażeń} do obliczenia,\\
+  a nie ciąg \textbf{instrukcji} zmieniających pamięć.
+  \vspace{0.6em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \item \textbf{Czyste funkcje} -- wynik zależy wyłącznie od argumentów
+        \item \textbf{Niemutowalność} -- nazwa jest wiązana raz i nigdy się nie zmienia
+        \item \textbf{Funkcje są wartościami} -- można je przekazywać, zwracać, częściowo aplikować
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \item \textbf{Rekurencja} zamiast pętli
+        \item \textbf{Algebraiczne typy danych} + dopasowanie wzorców
+        \item \textbf{Leniwość} -- wartości liczone dopiero, gdy są potrzebne
+        \item \textbf{Jawne efekty} -- IO jest widoczne w typie
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vspace{0.8em}
+  \begin{exampleblock}{Spojrzenie matematyczne}
+    Funkcja w funcylang zachowuje się jak funkcja w matematyce:
+    $f(x)$ zawsze daje ten sam wynik dla tego samego $x$.
+  \end{exampleblock}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Programowanie funkcyjne a imperatywne}
+  \centering\small \texttt{y = relu(a * x + b)} \quad na wektorach długości $N$
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Imperatywnie (C)} -- \emph{jak} liczyć
+\begin{lstlisting}[language=cc]
+void f(float *y, const float *a,
+       const float *x, const float *b, int n) {
+  for (int i = 0; i < n; i++) {
+    float t = a[i] * x[i] + b[i];
+    y[i] = t > 0 ? t : 0;
+  }
+}
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Funkcyjnie (funcylang)} -- \emph{co} policzyć
+\begin{lstlisting}[language=funcy]
+f :: Tensor f32 [n] -> Tensor f32 [n]
+  -> Tensor f32 [n] -> Tensor f32 [n]
+f a x b = relu (a .* x + b)
+\end{lstlisting}
+    \end{column}
+  \end{columns}
+  \vspace{0.2em}
+  {\centering\small
+  \begin{tabular}{lll}
+    \toprule
+     & \textbf{Imperatywnie} & \textbf{Funkcyjnie} \\
+    \midrule
+    Jednostka pracy     & instrukcja zmieniająca stan    & wyrażenie zwracające wartość \\
+    Zmienne             & komórki pamięci, nadpisywalne  & nazwy wartości, wiązane raz \\
+    Kolejność wykonania & ustalona przez programistę     & tylko zależności danych \\
+    Efekty uboczne      & wszędzie                       & tylko tam, gdzie mówi typ (\texttt{IO}) \\
+    Pętle               & \texttt{for}, \texttt{while}   & rekurencja, \texttt{map}, \texttt{fold} \\
+    \bottomrule
+  \end{tabular}\par}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Gwarancja 1: czystość -- równe wyrażenia są wymienne}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Funkcyjnie}
+\begin{lstlisting}[language=funcy]
+y = f x + f x
+-- jest zawsze tym samym co
+y = let v = f x in v + v
+
+map f (map g t)
+-- jest zawsze tym samym co
+map (\e -> f (g e)) t
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item Kompilator może obliczenia \textbf{współdzielić}, \textbf{powielać}, \textbf{przestawiać} i \textbf{łączyć}.
+        \item Dwa przejścia po tensorze stają się jednym -- bez tensora pośredniego.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Imperatywnie}
+\begin{lstlisting}[language=cc]
+int y = rand() + rand();
+// to NIE jest to samo co
+int v = rand(); int y = v + v;
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item Każde wywołanie może czytać lub modyfikować stan globalny.
+        \item Kompilator musi udowodnić, że funkcja nie ma efektów ubocznych, zanim ją ruszy -- często nie potrafi.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vspace{0.2em}
+  \begin{exampleblock}{Przezroczystość referencyjna}
+    Wyrażenie zawsze można zastąpić jego wartością.
+    Dzięki temu agresywne optymalizacje są \textbf{bezpieczne z założenia}.
+  \end{exampleblock}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Gwarancja 2: niemutowalność -- brak aliasingu, bezpieczna równoległość}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Imperatywnie}
+\begin{lstlisting}[language=cc]
+void scale(float *dst, const float *src, int n) {
+  for (int i = 0; i < n; i++)
+    dst[i] = 2 * src[i];
+}
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item Jeśli \texttt{dst} i \texttt{src} się nakładają, kolejność iteracji ma znaczenie.
+        \item Kompilator musi dodać sprawdzenia w czasie działania albo zrezygnować z wektoryzacji / zrównoleglenia.
+        \item Programista może zagwarantować samodzielnie brak aliasingu i użyć \texttt{\_\_restrict\_\_}
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Funkcyjnie}
+\begin{lstlisting}[language=funcy]
+scale t = map (\x -> 2 * x) t
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item \texttt{t} nigdy się nie zmieni -- wynik to \textbf{nowa} wartość.
+        \item Każdy element jest niezależny: dowolna kolejność, dowolna liczba wątków, CPU lub GPU.
+        \item Ponowne użycie pamięci wciąż jest możliwe: jeśli kompilator wie, że \texttt{t} jest
+              \emph{użyte tylko raz}, może je nadpisać w miejscu -- niewidocznie dla programisty.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Gwarancja 3: statyczne typy i kształty -- błędy przed uruchomieniem}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+\begin{lstlisting}[language=funcy]
+matmul :: Tensor f32 [n, k] -> Tensor f32 [k, m]
+       -> Tensor f32 [n, m]
+
+a :: Tensor f32 [2, 3]
+b :: Tensor f32 [2, 3]
+
+c = matmul a b
+\end{lstlisting}
+      \vspace{0.3em}
+\begin{lstlisting}
+error: shape mismatch in argument 2 of `matmul`
+  expected: Tensor f32 [3, m]   (k = 3)
+  found:    Tensor f32 [2, 3]
+\end{lstlisting}
+      {\tiny\color{fgray} (przykładowy komunikat)}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \small
+      \begin{itemize}
+        \item Wnioskowanie typów Hindleya--Milnera rozszerzone o kształty tensorów
+        \item Niezgodność kształtów to \textbf{błąd kompilacji}, a nie awaria w czasie działania
+          (w przeciwieństwie do NumPy / PyTorch)
+        \item Brak niejawnych konwersji: mieszanie \texttt{i32} i \texttt{f64} to błąd
+        \item Poprawnie otypowany program nigdy nie zakończy się błędem typu w czasie działania
+        \item Dla kompilatora: każdy kształt jest znany $\Rightarrow$ w pełni wyspecjalizowany kod,
+              bez sprawdzeń w czasie działania
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Gwarancja 4: jawne efekty, kod tensorowy zawsze się kończy}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+\begin{lstlisting}[language=funcy]
+main = do
+  t <- readTensor "in.txt"   -- efekt
+  let r = relu (t .* 2.0)    -- czyste
+  print r                    -- efekt
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item Efekty (IO) są \textbf{oznaczone w typie} i wykonywane w ustalonej kolejności.
+        \item Wszystko pomiędzy nimi jest czyste: to kompilator decyduje, \emph{gdzie} (CPU/GPU)
+              i \emph{kiedy} to policzyć.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Ograniczona rekurencja w operacjach tensorowych}
+      \begin{itemize}\small
+        \item Funkcje przekazywane do \texttt{map}, \texttt{fold}, \texttt{generate}, \ldots{}
+              nie mogą używać nieograniczonej rekurencji.
+        \item Sprawdzane statycznie -- w przeciwnym razie \alert{błąd kompilacji}.
+        \item Gwarantuje, że obliczenie każdego elementu \textbf{się kończy} i może stać się
+              ciałem pętli albo wątkiem GPU.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Dlaczego ten model do obliczeń tensorowych?}
+  \begin{columns}[c]
+    \begin{column}{0.62\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}p{0.34\linewidth}p{0.64\linewidth}@{}}
+        \toprule
+        \textbf{Gwarancja} & \textbf{Co może zrobić kompilator} \\
+        \midrule
+        Czystość          & łączyć, przestawiać, współdzielić obliczenia \\
+        Niemutowalność    & zrównoleglać bez analizy aliasingu \\
+        Statyczne kształty & generować wyspecjalizowane kernele \\
+        Jawne IO          & wiedzieć, gdzie zaczynają się i kończą czyste fragmenty \\
+        Ograniczona rekurencja & zamieniać funkcje elementowe na pętle / wątki GPU \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.34\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=4mm and 4mm, font=\scriptsize]
+        \node[be] (a) {a};
+        \node[be, right=of a] (x) {x};
+        \node[be, right=of x] (b) {b};
+        \node[stage, below=6mm of $(a)!0.5!(x)$] (mul) {\texttt{.*}};
+        \node[stage, below=of $(mul)!0.5!(b)$, yshift=-1mm] (add) {\texttt{+}};
+        \node[stage, below=of add] (relu) {\texttt{relu}};
+        \node[hw, below=of relu] (y) {y};
+        \draw[arr] (a) -- (mul); \draw[arr] (x) -- (mul);
+        \draw[arr] (mul) -- (add); \draw[arr] (b) |- (add);
+        \draw[arr] (add) -- (relu); \draw[arr] (relu) -- (y);
+        \begin{scope}[on background layer]
+          \node[draw=fgreen, dashed, rounded corners, fit=(mul)(add)(relu), inner sep=3pt,
+                label={[font=\tiny, fgreen, align=left]right:jedna połączona\\pętla / jądro}] {};
+        \end{scope}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \vspace{0.6em}
+  \begin{alertblock}{Kluczowa obserwacja}
+    Czyste wyrażenie tensorowe \textbf{już jest grafem przepływu danych}. Programista pisze, \emph{co} policzyć;
+    kompilator sam decyduje, \emph{jak} -- a właśnie tego potrzeba, by z jednego źródła generować kod
+    na CPU i GPU.
+  \end{alertblock}
+\end{frame}
+
+% =====================================================================
+\section{Część II -- Jak to kompilujemy?}
+% =====================================================================
+
+\begin{frame}{Dlaczego MLIR?}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \footnotesize
+      \textbf{Wyzwanie:} przejść od \emph{bardzo wysokiego poziomu} (odroczone obliczenia dla funkcji na całych tensorach)
+      do \emph{bardzo niskiego} (instrukcje SIMD, wątki GPU).
+
+      \vspace{0.4em}
+      \textbf{MLIR} -- wielopoziomowa reprezentacja pośrednia, część projektu LLVM:
+      \begin{itemize}\footnotesize
+        \item Jedna infrastruktura, wiele poziomów abstrakcji zwanych \textbf{dialektami}
+        \item Dodajemy własny dialekt (\texttt{funcy}) i korzystamy z istniejących
+        \item \textbf{Stopniowe obniżanie}: wiele małych, testowalnych kroków
+        \item Optymalizacje tensorowe i generowanie kodu na CPU + GPU już istnieją
+      \end{itemize}
+
+      \textbf{Alternatywy:} bezpośrednio LLVM IR (zbyt niski poziom, brak tensorów i GPU);
+      TVM, XLA (tylko tensory, brak domknięć - \emph{closure}, odroczony obliczeń i ADT).
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=3mm, font=\scriptsize]
+        \node[fe, minimum width=40mm] (l1) {\texttt{funcy}\\\tiny funkcje, domknięcia, leniwość};
+        \node[be, minimum width=40mm, below=of l1] (l2) {\texttt{func}, \texttt{scf}, \texttt{arith}\\\tiny funkcje, pętle, arytmetyka};
+        \node[be, minimum width=40mm, below=of l2] (l3) {\texttt{linalg}, \texttt{tensor}\\\tiny operacje na całych tensorach};
+        \node[hw, minimum width=19mm, below=of l3.south west, anchor=north west] (l4) {\texttt{vector}\\\tiny SIMD};
+        \node[hw, minimum width=19mm, below=of l3.south east, anchor=north east] (l5) {\texttt{gpu}\\\tiny jądra};
+        \node[stage, minimum width=40mm, below=of l4.south west, anchor=north west] (l6) {LLVM / NVVM\\\tiny kod maszynowy};
+        \draw[arr] (l1) -- (l2); \draw[arr] (l2) -- (l3);
+        \draw[arr] (l3.south -| l4) -- (l4); \draw[arr] (l3.south -| l5) -- (l5);
+        \draw[arr] (l4) -- (l6.north -| l4); \draw[arr] (l5) -- (l6.north -| l5);
+        \draw[arr, fgray!60] ([xshift=-4mm]l1.north west) -- node[left, font=\tiny, rotate=90, anchor=south] {abstrakcja} ([xshift=-4mm]l6.south west);
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Od kodu źródłowego do pliku wykonywalnego}
+  \centering
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[fe] (src) {kod\\\texttt{.fl}};
+    \node[fe, right=of src] (front) {Frontend (Rust)\\\tiny parsowanie, typy,\\\tiny optymalizacje funkcyjne};
+    \node[fe, right=of front] (hir) {HIR\\\tiny JSON};
+    \node[be, right=8mm of hir] (funcy) {dialekt\\\texttt{funcy}};
+    \node[be, right=of funcy] (std) {dialekty\\standardowe};
+    \node[hw, right=8mm of std, yshift=5mm] (cpu) {CPU};
+    \node[hw, right=8mm of std, yshift=-5mm] (gpu) {GPU};
+    \draw[arr] (src) -- (front); \draw[arr] (front) -- (hir);
+    \draw[arr] (hir) -- (funcy); \draw[arr] (funcy) -- (std);
+    \draw[arr] (std.east) -- (cpu.west); \draw[arr] (std.east) -- (gpu.west);
+    \node[fit=(src)(front)(hir), draw=fgreen, dashed, rounded corners, inner sep=2mm,
+          label={[font=\tiny, fgreen]below:Frontend: świat funkcyjny}] {};
+    \node[fit=(funcy)(std)(cpu)(gpu), draw=fblue, dashed, rounded corners, inner sep=2mm,
+          label={[font=\tiny, fblue]below:Backend: C++ na MLIR}] {};
+  \end{tikzpicture}
+  \vspace{0.3em}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{HIR -- format przekazania}
+      \begin{itemize}\small
+        \item Mały, leniwy, funkcyjny język rdzeniowy
+        \item Wszystkie zagnieżdżone funkcje są wyniesione na najwyższy poziom
+        \item Każda zmienna niesie informację o \textbf{użyciu} (0 / 0--1 / 1 / $\geq$1 / dowolnie)
+        \item Backend działa \emph{bez kontekstu}: wszystko, co globalne, dostarcza frontend
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Dialekt \texttt{funcy}}
+      \begin{itemize}\small
+        \item Utrzymuje pojęcia funkcyjne \emph{jawnie}: odroczone obliczenia/leniwe wartości, domknięcia, ADT, kolejność IO
+        \item Każdy krok obniżania usuwa jedno z nich
+        \item To, czego nie da się usunąć, obsługuje mała biblioteka uruchomieniowa
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Program = graf przepływu sterowania z bloków przepływu danych}
+  \begin{columns}[c]
+    \begin{column}{0.45\textwidth}
+      \centering
+      \begin{tikzpicture}[font=\scriptsize, node distance=7mm]
+        \node[be, minimum width=26mm, minimum height=9mm] (n1) {DAG$_1$\\\tiny połączone operacje};
+        \node[stage, diamond, aspect=2, inner sep=1pt, below=5mm of n1] (c) {\tiny \texttt{if} na wartości};
+        \node[be, minimum width=20mm, minimum height=9mm, below=6mm of c, xshift=-13mm] (n2) {DAG$_2$};
+        \node[be, minimum width=20mm, minimum height=9mm, below=6mm of c, xshift=13mm] (n3) {DAG$_3$};
+        \node[hw, below=20mm of c] (io) {IO: \texttt{print}};
+        \draw[arr] (n1) -- (c);
+        \draw[arr] (c) -- (n2); \draw[arr] (c) -- (n3);
+        \draw[arr] (n2) -- (io); \draw[arr] (n3) -- (io);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \small
+      \textbf{Bloki:} duże grafy czystych obliczeń tensorowych, potencjalnie kompilowany do jednego
+      jądra (złożona pętla na CPU lub kernel GPU).
+
+      \vspace{0.5em}
+      \textbf{Granice bloków} -- miejsca, gdzie czysty graf musi się skończyć:
+      \begin{itemize}
+        \item rozgałęzienie zależne od wartości znanej dopiero w czasie działania
+        \item wywołanie funkcji rekurencyjnej
+        \item operacja IO
+      \end{itemize}
+
+      \vspace{0.5em}
+      \textbf{Kod hosta} przechodzi po grafie (CFG), uruchamia jądra i materializuje tensory --
+      również jest kompilowany do kodu natywnego, a nie interpretowany.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Kod funkcyjny to prawie gotowe SSA}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{SSA -- Static Single Assignment}\\
+      \small Postać używana wewnątrz każdego współczesnego kompilatora (LLVM, GCC, MLIR):
+      każda wartość jest definiowana \textbf{dokładnie raz}.
+      \vspace{0.3em}
+      \begin{columns}[T]
+        \begin{column}{0.45\linewidth}
+\begin{lstlisting}[language=cc]
+x = 1;
+x = x + 2;
+y = x * x;
+\end{lstlisting}
+        \end{column}
+        \begin{column}{0.5\linewidth}
+\begin{lstlisting}[language=cc]
+x1 = 1;
+x2 = x1 + 2;
+y1 = x2 * x2;
+\end{lstlisting}
+        \end{column}
+      \end{columns}
+      \vspace{0.3em}
+      \small Kompilator języka imperatywnego musi \emph{przemianować} zmienne, aby to osiągnąć.
+      Program funkcyjny ma pojedyncze przypisanie \textbf{z definicji}.
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \textbf{Odwzorowanie konstrukcji}\\[0.3em]
+      \small
+      \begin{tabular}{ll}
+        \toprule
+        \textbf{Funcylang} & \textbf{MLIR} \\
+        \midrule
+        \texttt{let x = e in \ldots} & wartość SSA \\
+        wyrażenie \texttt{if} & \texttt{scf.if} z wynikiem \\
+        rekurencja ogonowa & pętla \texttt{scf.while} \\
+        \texttt{+}, \texttt{*}, \ldots & operacje \texttt{arith} \\
+        \texttt{map}, \texttt{fold}, \ldots & operacje \texttt{linalg} \\
+        domknięcia, leniwość & \texttt{funcy} $\rightarrow$ runtime \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Usuwanie narzutu funkcyjnego: domknięcia i odroczone obliczenia}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Funkcje jako wartości}
+\begin{lstlisting}[language=funcy]
+add a b = a + b
+inc = add 1        -- closure {add, [1]}
+r   = inc y
+\end{lstlisting}
+      \small
+      \begin{enumerate}
+        \item \texttt{inc y} -- wywołanie przez domknięcie
+        \item $\rightarrow$ \texttt{add 1 y} -- znane, bezpośrednie wywołanie
+        \item $\rightarrow$ \texttt{1 + y} -- po wstawieniu (inlining)
+      \end{enumerate}
+      Wywołania funkcji wbudowanych nie mogą
+      tworzyć obiekt domknięcia oraz musz mieć zdefiniowane typy. Samodzielnie napisane przez
+      programistę funkcje mają wymazane typy. Następnie pass inferencji typów wnioskuje o typach
+      z kontekstu wywołania, a kompilator tworzy specjalizację szablonu dla konkretnej aplikacji
+      i stosuje opymalizacje w szerszym kontekście operacji.
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Leniwość}
+\begin{lstlisting}[language=funcy]
+g a c = let x = expensive a
+        in if c then x else 0
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item Domyślnie \texttt{x} to \textbf{thunk}: odroczone obliczenie, wykonywane przy pierwszym użyciu
+        \item Informacja o użyciu mówi, czy wartość będzie \emph{na pewno użyta} $\Rightarrow$ liczymy ją od razu, bez thunka
+        \item W przeciwnym razie przenosimy ją do gałęzi, która jej potrzebuje
+        \item To, co zostaje (nieznane wywołania, prawdziwa leniwość), obsługuje biblioteka uruchomieniowa
+        \item \emph{nie MVP} - Spekulatywna materializacja tensorów o nieznanym wywołaniu
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Tensory: od \texttt{map} do CPU i GPU}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+\begin{lstlisting}[language=funcy]
+relu t = map (\x -> if x > 0.0 then x else 0.0) t
+\end{lstlisting}
+      \centering $\Downarrow$
+\begin{lstlisting}[language=mlir]
+%r = linalg.generic {iterator_types = ["parallel", "parallel"]}
+       ins(%t : tensor<512x256xf32>) outs(...) {
+  ^bb0(%x: f32, %o: f32):
+    %y = arith.select (%x > 0), %x, 0     // uproszczone
+    linalg.yield %y : f32
+}
+\end{lstlisting}
+      \vspace{0.3em}
+      \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+        \node[be] (l) {\texttt{linalg}};
+        \node[hw, right=10mm of l, yshift=4mm] (c) {CPU: 16 liczb na instrukcję AVX-512};
+        \node[hw, right=10mm of l, yshift=-4mm] (g) {GPU: jeden wątek na element};
+        \draw[arr] (l.east) -- (c.west); \draw[arr] (l.east) -- (g.west);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \small
+      \begin{itemize}
+        \item Lambda staje się ciałem pętli; kształt wynika z typu
+        \item \texttt{"parallel"}: iteracje są niezależne -- gwarantuje to czystość
+        \item Sąsiednie operacje w jednym bloku są \textbf{łączone} w jedną pętlę
+        \item Tensory zamieniane są na bufory; wartości ,,użyte raz'' są modyfikowane w miejscu
+        \item Ten sam kod \texttt{linalg} trafia \textbf{zarówno} na ścieżkę CPU, jak i GPU
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Stan prac i kolejne kroki}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Zrobione / w toku}
+      \begin{itemize}\small
+        \item Wymagania, architektura i format HIR
+        \item Frontend w Rust: parser, sprawdzanie typów z kształtami tensorów
+        \item Szkielet backendu: system budowania, przygotowanie generowania TableGen, wczytywanie HIR
+        \item Dialekt \texttt{funcy} -- gotowa specyfikacja, w trakcie implementacji
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Dalej}
+      \begin{itemize}\small
+        \item Pierwszy kamień milowy: ścisły podzbiór (bez leniwości i ADT) skompilowany od początku do końca
+        \item Operacje tensorowe: najpierw CPU, potem GPU
+        \item Wyznaczanie bloków przepływu danych
+        \item Testy wydajności vs.\ C \texttt{-O3}, NumPy, PyTorch
+      \end{itemize}
+      \vspace{0.4em}
+      \textbf{Dalsze plany}
+      \begin{itemize}\small
+        \item Spekulatywne wykonywanie bloków
+        \item Dynamiczne kształty, GPU AMD, generowanie sprzętu (HDL)
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Podsumowanie}
+  \begin{itemize}
+    \item \textbf{Funcylang}: statycznie typowany język wzorowany na Haskellu, z tensorami jako pełnoprawnymi wartościami.
+    \item \textbf{Funkcyjny}, bo jego gwarancje -- czystość, niemutowalność, statyczne kształty,
+          jawne efekty -- pozwalają kompilatorowi bezpiecznie łączyć i zrównoleglać obliczenia.
+    \item \textbf{MLIR}, bo jedna wielopoziomowa infrastruktura prowadzi od kodu funkcyjnego
+          aż do kodu maszynowego na CPU i GPU.
+    \item \textbf{Tłumaczenie}: kod funkcyjny to prawie gotowe SSA; \texttt{if} i rekurencja stają się
+          strukturalnym przepływem sterowania, domknięcia i leniwość są w miarę możliwości usuwane,
+          operacje tensorowe stają się równoległymi pętlami.
+  \end{itemize}
+  \vspace{1em}
+  \centering \Large Dziękujemy -- pytania?
+\end{frame}
+
+\end{document}
