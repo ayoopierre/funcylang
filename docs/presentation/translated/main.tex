@@ -91,8 +91,7 @@
 % ---------------------------------------------------------------- tytuł
 \title{Funcylang}
 \subtitle{Język funkcyjny do obliczeń tensorowych,\\
-          z wielopoziomową reprezentacją pośrednią \\
-          i generowaniem kodu na architektury CPU i GPU}
+          kompilowany przez MLIR na CPU i GPU}
 \author{Wiktor Pańczak \and Mikołaj Matałowski}
 \institute{Projekt inżynierski -- Wydział MiNI, Politechnika Warszawska\\
            Promotor: mgr inż.\ Paweł Sobótka}
@@ -145,16 +144,16 @@
       \begin{itemize}\small
         \item Składnia Haskella: funkcje, lambdy, \texttt{let}, dopasowanie wzorców, algebraiczne typy danych
         \item Typy są wnioskowane -- adnotacje są opcjonalne
-        \item Wbudowany typ tensorowy dla prymitywów, kształt będący częścią typu
-        \item Wbudowane operacje tensorowe: \texttt{map}, \texttt{emap}, \texttt{matmul}, \texttt{...}
+        \item Tensory to pełnoprawny typ, a ich \textbf{kształt jest częścią typu}
+        \item Wbudowane operacje tensorowe: \texttt{map}, \texttt{zipWith}, \texttt{fold}, \texttt{generate}, \ldots
       \end{itemize}
     \end{column}
     \begin{column}{0.5\textwidth}
       \textbf{Kryterium sukcesu}
       \begin{itemize}\small
-        \item Wielo-tensorowe wyrażenia działają szybciej niż ręcznie napisany kod C z \texttt{-O3}
+        \item Programy tensorowe działają \textbf{szybciej niż ręcznie napisany kod C z \texttt{-O3}}
         \item Porównanie także z NumPy i PyTorch
-        \item Platformy docelowe: CPU x86-64 (AVX-512) oraz GPU NVIDIA (potencjalnie ROCm AMD)
+        \item Platformy docelowe: CPU x86-64 (AVX-512) oraz GPU NVIDIA
       \end{itemize}
     \end{column}
   \end{columns}
@@ -170,7 +169,7 @@ weights :: Tensor f32 [2, 3]
 weights = [[1.0, 2.0, 3.0],
            [4.0, 5.0, 6.0]]
 
-scaled = weights .* 2.0
+scaled = weights .* 2.0   -- wywnioskowane: Tensor f32 [2, 3]
 
 -- jedna definicja dla każdego kształtu [n, m]
 relu :: Tensor f32 [n, m] -> Tensor f32 [n, m]
@@ -312,14 +311,13 @@ int v = rand(); int y = v + v;
 \begin{lstlisting}[language=cc]
 void scale(float *dst, const float *src, int n) {
   for (int i = 0; i < n; i++)
-    dst[i] = 2 * src[i];
+    dst[i] = 2 * src[i];   // czy dst nachodzi na src?
 }
 \end{lstlisting}
       \small
       \begin{itemize}
         \item Jeśli \texttt{dst} i \texttt{src} się nakładają, kolejność iteracji ma znaczenie.
         \item Kompilator musi dodać sprawdzenia w czasie działania albo zrezygnować z wektoryzacji / zrównoleglenia.
-        \item Programista może zagwarantować samodzielnie brak aliasingu i użyć \texttt{\_\_restrict\_\_}
       \end{itemize}
     \end{column}
     \begin{column}{0.48\textwidth}
@@ -415,7 +413,7 @@ main = do
         \midrule
         Czystość          & łączyć, przestawiać, współdzielić obliczenia \\
         Niemutowalność    & zrównoleglać bez analizy aliasingu \\
-        Statyczne kształty & generować wyspecjalizowane kernele \\
+        Statyczne kształty & generować wyspecjalizowane jądra \\
         Jawne IO          & wiedzieć, gdzie zaczynają się i kończą czyste fragmenty \\
         Ograniczona rekurencja & zamieniać funkcje elementowe na pętle / wątki GPU \\
         \bottomrule
@@ -457,7 +455,7 @@ main = do
   \begin{columns}[T]
     \begin{column}{0.58\textwidth}
       \footnotesize
-      \textbf{Wyzwanie:} przejść od \emph{bardzo wysokiego poziomu} (odroczone obliczenia dla funkcji na całych tensorach)
+      \textbf{Wyzwanie:} przejść od \emph{bardzo wysokiego poziomu} (leniwe funkcje na całych tensorach)
       do \emph{bardzo niskiego} (instrukcje SIMD, wątki GPU).
 
       \vspace{0.4em}
@@ -470,7 +468,7 @@ main = do
       \end{itemize}
 
       \textbf{Alternatywy:} bezpośrednio LLVM IR (zbyt niski poziom, brak tensorów i GPU);
-      TVM, XLA (tylko tensory, brak domknięć - \emph{closure}, odroczony obliczeń i ADT).
+      TVM, XLA (tylko tensory, brak domknięć, leniwości i ADT).
     \end{column}
     \begin{column}{0.38\textwidth}
       \centering
@@ -523,7 +521,7 @@ main = do
     \begin{column}{0.48\textwidth}
       \textbf{Dialekt \texttt{funcy}}
       \begin{itemize}\small
-        \item Utrzymuje pojęcia funkcyjne \emph{jawnie}: odroczone obliczenia/leniwe wartości, domknięcia, ADT, kolejność IO
+        \item Utrzymuje pojęcia funkcyjne \emph{jawnie}: leniwe wartości, domknięcia, ADT, kolejność IO
         \item Każdy krok obniżania usuwa jedno z nich
         \item To, czego nie da się usunąć, obsługuje mała biblioteka uruchomieniowa
       \end{itemize}
@@ -549,8 +547,8 @@ main = do
     \end{column}
     \begin{column}{0.52\textwidth}
       \small
-      \textbf{Bloki:} duże grafy czystych obliczeń tensorowych, potencjalnie kompilowany do jednego
-      jądra (złożona pętla na CPU lub kernel GPU).
+      \textbf{Bloki:} duże grafy czystych obliczeń tensorowych, każdy kompilowany do jednego
+      jądra (gniazdo pętli na CPU lub jądro GPU).
 
       \vspace{0.5em}
       \textbf{Granice bloków} -- miejsca, gdzie czysty graf musi się skończyć:
@@ -561,7 +559,7 @@ main = do
       \end{itemize}
 
       \vspace{0.5em}
-      \textbf{Kod hosta} przechodzi po grafie (CFG), uruchamia jądra i materializuje tensory --
+      \textbf{Kod hosta} przechodzi po grafie, uruchamia jądra i przesyła dane --
       również jest kompilowany do kodu natywnego, a nie interpretowany.
     \end{column}
   \end{columns}
@@ -615,13 +613,53 @@ y1 = x2 * x2;
 \end{frame}
 
 % ---------------------------------------------------------------------
-\begin{frame}[fragile]{Usuwanie narzutu funkcyjnego: domknięcia i odroczone obliczenia}
+\begin{frame}[fragile]{Przykład: \texttt{if} i rekurencja}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+\begin{lstlisting}[language=funcy]
+clamp lo hi x =
+  if x < lo then lo else min x hi
+\end{lstlisting}
+\begin{lstlisting}[language=mlir]
+%c = arith.cmpf olt, %x, %lo : f64
+%r = scf.if %c -> (f64) {
+  scf.yield %lo : f64
+} else {
+  %m = arith.minimumf %x, %hi : f64
+  scf.yield %m : f64
+}
+\end{lstlisting}
+      \small \texttt{if} jest \emph{wyrażeniem}: obie gałęzie zwracają wartość przez \texttt{yield}.
+    \end{column}
+    \begin{column}{0.48\textwidth}
+\begin{lstlisting}[language=funcy]
+sumTo acc n =
+  if n == 0 then acc else sumTo (acc + n) (n - 1)
+\end{lstlisting}
+\begin{lstlisting}[language=mlir]
+%r:2 = scf.while (%acc = %a0, %n = %n0) ... {
+  %go = arith.cmpi ne, %n, %c0 : i64
+  scf.condition(%go) %acc, %n : i64, i64
+} do {
+^bb0(%acc: i64, %n: i64):
+  %acc2 = arith.addi %acc, %n : i64
+  %n2   = arith.subi %n, %c1 : i64
+  scf.yield %acc2, %n2 : i64, i64
+}
+\end{lstlisting}
+      \small Ogonowe wywołanie samej siebie staje się \textbf{pętlą}; jego argumenty stają się zmiennymi pętli.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Usuwanie narzutu funkcyjnego: domknięcia i leniwość}
   \begin{columns}[T]
     \begin{column}{0.48\textwidth}
       \textbf{Funkcje jako wartości}
 \begin{lstlisting}[language=funcy]
 add a b = a + b
-inc = add 1        -- closure {add, [1]}
+inc = add 1        -- domknięcie {add, [1]}
 r   = inc y
 \end{lstlisting}
       \small
@@ -630,11 +668,8 @@ r   = inc y
         \item $\rightarrow$ \texttt{add 1 y} -- znane, bezpośrednie wywołanie
         \item $\rightarrow$ \texttt{1 + y} -- po wstawieniu (inlining)
       \end{enumerate}
-      Wywołania funkcji wbudowanych nie mogą
-      tworzyć obiekt domknięcia oraz musz mieć zdefiniowane typy. Samodzielnie napisane przez
-      programistę funkcje mają wymazane typy. Następnie pass inferencji typów wnioskuje o typach
-      z kontekstu wywołania, a kompilator tworzy specjalizację szablonu dla konkretnej aplikacji
-      i stosuje opymalizacje w szerszym kontekście operacji.
+      \texttt{map f} jest kopiowane dla każdego konkretnego \texttt{f} (jak szablony w C++),
+      więc funkcja elementowa trafia do wnętrza pętli.
     \end{column}
     \begin{column}{0.48\textwidth}
       \textbf{Leniwość}
@@ -648,7 +683,6 @@ g a c = let x = expensive a
         \item Informacja o użyciu mówi, czy wartość będzie \emph{na pewno użyta} $\Rightarrow$ liczymy ją od razu, bez thunka
         \item W przeciwnym razie przenosimy ją do gałęzi, która jej potrzebuje
         \item To, co zostaje (nieznane wywołania, prawdziwa leniwość), obsługuje biblioteka uruchomieniowa
-        \item \emph{nie MVP} - Spekulatywna materializacja tensorów o nieznanym wywołaniu
       \end{itemize}
     \end{column}
   \end{columns}
@@ -699,8 +733,8 @@ relu t = map (\x -> if x > 0.0 then x else 0.0) t
       \begin{itemize}\small
         \item Wymagania, architektura i format HIR
         \item Frontend w Rust: parser, sprawdzanie typów z kształtami tensorów
-        \item Szkielet backendu: system budowania, przygotowanie generowania TableGen, wczytywanie HIR
-        \item Dialekt \texttt{funcy} -- gotowa specyfikacja, w trakcie implementacji
+        \item Szkielet backendu: system budowania, wczytywanie HIR
+        \item Dialekt \texttt{funcy} -- w toku
       \end{itemize}
     \end{column}
     \begin{column}{0.48\textwidth}
