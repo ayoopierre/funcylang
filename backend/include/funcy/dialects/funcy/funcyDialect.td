@@ -20,10 +20,10 @@ def funcyDialect : Dialect
     // let useDefaultAttributePrinterParser = 1;
 
     let dependentDialects = [
-        "::mlir::arith::ArithDialect",
         "::mlir::func::FuncDialect",
-        "::mlir::linalg::LinalgDialect",
-        "::mlir::memref::MemrefDialect"
+        "::mlir::scf::SCFDialect",
+        "::mlir::arith::ArithDialect",
+        "::mlir::linalg::LinalgDialect"
     ];
 
     // Once folds are implemented provide constant materialization
@@ -34,5 +34,9 @@ def funcyDialect : Dialect
 }
 
 class funcyOp<string mnemonic, list<Trait> traits = []> : Op<funcyDialect, mnemonic, traits>;
+
+class funcyAttr<string name, string attrMnemonic, list<Trait> traits = []> : AttrDef<funcyDialect, name, traits>{
+    let mnemonic = attrMnemonic;
+}
 
 #endif // !!! NO NEW LINE GIVES ERROR - mlir-tablegen BUG
