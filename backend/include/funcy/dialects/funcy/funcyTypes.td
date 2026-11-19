@@ -41,27 +41,26 @@ def funcyAnyType : funcyType<"Any", "any">{
     let summary = "Inferred type";
     let description = [{
         Used for type erasure, allowing backend to provide templated copies
+        from untyped function objects.
     }];
 }
 
-// Represented in MLIR like:
-// !funcy.closure<
-//      functionType = (i32, i32) -> i32,
-//      captureTypes = [i32]
-// >
+
 def funcyClosureType : funcyType<"Closure", "closure">{
     let summary = "Closure type";
 
     let description = [{
-        Represent a callable together with its captured enviroment.
+        Represents remaining signature of the callable - that the closure
+        was created from - omiting already bound arguments. The global callable
+        and bindings are stored with the SSA value and type only Represents
+        a signature.
     }];
 
     let parameters = (ins
-        "::mlir::FunctionType":$functionType,
-        ArrayRefParameter<"::mlir::Type">:$captureTypes
+        "::mlir::FunctionType":$signature
     );
 
-    let assemblyFormat = "`<` struct(params) `>`";
+    let assemblyFormat = "`<` $signature `>`";
 }
 
 #endif
