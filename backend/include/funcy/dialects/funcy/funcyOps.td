@@ -232,7 +232,7 @@ class funcyBinOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
 }
 
 // Basic arithmetic
-def funcyAddOp : funcyBinOp<"add", [SameOperandsAndResultType]> {
+def funcyAddOp : funcyBinOp<"add", [SameOperandsAndResultType, Commutative]> {
     let summary = "Binary addition operation";
     let description = "Takes two any type operands and performs addition."
         "Lowers based on operand types.";
@@ -256,32 +256,32 @@ def funcyDivOp : funcyBinOp<"div">{
         "Lowers based on operand types.";
 }
 
-def funcyAndOp : funcyBinOp<"and">{
+def funcyAndOp : funcyBinOp<"and", [Commutative]>{
     let summary = "Binary and operation";
     let description = "Takes two any type operands and performs logical/bitwise and."
         "Lowers based on operand types.";
 }
 
-def funcyOrOp : funcyBinOp<"or">{
+def funcyOrOp : funcyBinOp<"or", [Commutative]>{
     let summary = "Binary or operation";
     let description = "Takes two any type operands and performs logical/bitwise or."
         "Lowers based on operand types.";
 }
 
 // Max, min, eq ...
-def funcyMaxOp : funcyBinOp<"max">{
+def funcyMaxOp : funcyBinOp<"max", [Commutative]>{
     let summary = "Binary maximum operation";
     let description = "Takes two any type operands and performs max."
         "Lowers based on operand types.";
 }
 
-def funcyMinOp : funcyBinOp<"min">{
+def funcyMinOp : funcyBinOp<"min", [Commutative]>{
     let summary = "Binary minimum operation";
     let description = "Takes two any type operands and performs min."
         "Lowers based on operand types.";
 }
 
-def funcyEqOp : funcyBinOp<"eq">{
+def funcyEqOp : funcyBinOp<"eq", [Commutative]>{
     let summary = "Check for equality";
     let description = "Takes two any type operands and checks for equality.";
 }
