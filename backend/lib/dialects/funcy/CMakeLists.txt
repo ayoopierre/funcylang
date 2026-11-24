@@ -18,4 +18,9 @@ target_link_libraries(funcy_dialect
     MLIRControlFlowInterfaces   # ReturnLike
     MLIRFunctionInterfaces      # FunctionOpInterface for funcy.func
     MLIRSideEffectInterfaces    # Pure
+    # dependentDialects in funcyDialect.td
+    MLIRFuncDialect
+    MLIRSCFDialect
+    MLIRArithDialect
+    MLIRLinalgDialect
 )

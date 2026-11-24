@@ -21,11 +21,11 @@ class funcyConstOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
     let results = (outs AnyType:$result);
 }
 
-def funcyI64Op : funcyConstOp<"i64">{
+def funcyConstI64Op : funcyConstOp<"const_i64">{
     let summary = "i64 literal";
 
     let arguments = (ins I64Attr:$value);
-    let results = (outs AnySignlessInteger:$result);
+    let results = (outs I64:$result);
 
     let assemblyFormat = [{
         $value attr-dict `:` type($result)
@@ -33,18 +33,17 @@ def funcyI64Op : funcyConstOp<"i64">{
     let builders = [
         OpBuilder<(ins "int64_t":$value)>
         // WARNING: Adding custom builder will make mlir-tablegen
-        // genreate declaration but no definition. It is up to programmer
+        // generate declaration but no definition. It is up to programmer
         // to provide definition. It should produce signature like:
-        // void ::funcy::funcyd::funcyI64Op::build(::mlir::OpBuilder &opBuilder, ::mlir::OperationState &odsState, int64_t value);
+        // void ::funcy::funcyd::funcyConstI64Op::build(::mlir::OpBuilder &opBuilder, ::mlir::OperationState &odsState, int64_t value);
     ];
 }
 
-
-def funcyI32Op : funcyConstOp<"i32">{
+def funcyConstI32Op : funcyConstOp<"const_i32">{
     let summary = "i32 literal";
 
     let arguments = (ins I32Attr:$value);
-    let results = (outs AnySignlessInteger:$result);
+    let results = (outs I32:$result);
 
     let assemblyFormat = [{
         $value attr-dict `:` type($result)
@@ -55,11 +54,11 @@ def funcyI32Op : funcyConstOp<"i32">{
 }
 
 
-def funcyI8Op : funcyConstOp<"i8">{
+def funcyConstI8Op : funcyConstOp<"const_i8">{
     let summary = "i8 literal";
 
     let arguments = (ins I8Attr:$value);
-    let results = (outs AnySignlessInteger:$result);
+    let results = (outs I8:$result);
 
     let assemblyFormat = [{
         $value attr-dict `:` type($result)
@@ -69,12 +68,40 @@ def funcyI8Op : funcyConstOp<"i8">{
     ];
 }
 
+def funcyConstF64Op : funcyConstOp<"const_f64">{
+    let summary = "f64 literal";
+
+    let arguments = (ins F64Attr:$value);
+    let results = (outs F64:$result);
+
+    let assemblyFormat = [{
+        $value attr-dict `:` type($result)
+    }];
+    let builders = [
+        OpBuilder<(ins "double":$value)>
+    ];
+}
+
+def funcyConstF32Op : funcyConstOp<"const_f32">{
+    let summary = "f32 literal";
+
+    let arguments = (ins F32Attr:$value);
+    let results = (outs F32:$result);
+
+    let assemblyFormat = [{
+        $value attr-dict `:` type($result)
+    }];
+    let builders = [
+        OpBuilder<(ins "float":$value)>
+    ];
+}
+
 // We operate on bool in MLIR/LLVM this is i1
-def funcyBoolOp : funcyConstOp<"bool">{
+def funcyConstBoolOp : funcyConstOp<"const_bool">{
     let summary = "bool literal";
 
     let arguments = (ins I1Attr:$value);
-    let results = (outs AnySignlessInteger:$result);
+    let results = (outs I1:$result);
 
     let assemblyFormat = [{
         $value attr-dict `:` type($result)
@@ -121,13 +148,14 @@ class funcyUnaryOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
     ];
 }
 
-def funcyTransposeOp : funcyUnaryOp<"transposeOp">{
+def funcyTransposeOp : funcyUnaryOp<"transpose">{
     let summary = "Rank-2 tensor transposition";
     let description = "Perform transposition of a rank-2 tensor";
 }
 
-def funcyPermuteOp : funcyUnaryOp<"permuteOp">{
-    let summary = "";
+def funcyPermuteOp : funcyUnaryOp<"permute">{
+    let summary = "Tensor dimension permutation";
+    let description = "Permutes the dimensions of a tensor according to a compile-time permutation.";
 
     let arguments = (ins
         AnyType:$arg,
@@ -148,9 +176,9 @@ def funcyPermuteOp : funcyUnaryOp<"permuteOp">{
     ];
 }
 
-def funcyReshapeOp : funcyUnaryOp<"reshapeOp">{
-    let summary = "";
-    let description = "";
+def funcyReshapeOp : funcyUnaryOp<"reshape">{
+    let summary = "Tensor reshape";
+    let description = "Reshapes a tensor to a compile-time static shape with the same element count.";
 
     let arguments = (ins
         AnyType:$arg,
@@ -169,9 +197,9 @@ def funcyReshapeOp : funcyUnaryOp<"reshapeOp">{
     ];
 }
 
-def funcyCastOp : funcyUnaryOp<"castOp">{
-    let summary = "";
-    let description = "";
+def funcyCastOp : funcyUnaryOp<"cast">{
+    let summary = "Type conversion";
+    let description = "Converts the operand to the given target type.";
 
     let arguments = (ins
         AnyType:$arg,
@@ -204,75 +232,75 @@ class funcyBinOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
 }
 
 // Basic arithmetic
-def funcyAddOp : funcyBinOp<"addOp", [SameOperandsAndResultType]> {
+def funcyAddOp : funcyBinOp<"add", [SameOperandsAndResultType]> {
     let summary = "Binary addition operation";
     let description = "Takes two any type operands and performs addition."
         "Lowers based on operand types.";
 }
 
-def funcySubOp : funcyBinOp<"subOp", [SameOperandsAndResultType]>{
-    let summary = "Binary substraction operation";
-    let description = "Takes two any type operands and performs substraction."
+def funcySubOp : funcyBinOp<"sub", [SameOperandsAndResultType]>{
+    let summary = "Binary subtraction operation";
+    let description = "Takes two any type operands and performs subtraction."
         "Lowers based on operand types.";
 }
 
-def funcyMulOp : funcyBinOp<"mulOp">{
+def funcyMulOp : funcyBinOp<"mul">{
     let summary = "Binary multiplication operation";
     let description = "Takes two any type operands and performs multiplication."
         "Lowers based on operand types.";
 }
 
-def funcyDivOp : funcyBinOp<"divOp">{
+def funcyDivOp : funcyBinOp<"div">{
     let summary = "Binary division operation";
     let description = "Takes two any type operands and performs division."
         "Lowers based on operand types.";
 }
 
-def funcyAndOp : funcyBinOp<"andOp">{
+def funcyAndOp : funcyBinOp<"and">{
     let summary = "Binary and operation";
-    let description = "Takes two any type operands and performs division."
+    let description = "Takes two any type operands and performs logical/bitwise and."
         "Lowers based on operand types.";
 }
 
-def funcyOrOp : funcyBinOp<"orOp">{
-    let summary = "Binary and operation";
-    let description = "Takes two any type operands and performs division."
+def funcyOrOp : funcyBinOp<"or">{
+    let summary = "Binary or operation";
+    let description = "Takes two any type operands and performs logical/bitwise or."
         "Lowers based on operand types.";
 }
 
 // Max, min, eq ...
-def funcyMaxOp : funcyBinOp<"maxOp">{
+def funcyMaxOp : funcyBinOp<"max">{
     let summary = "Binary maximum operation";
     let description = "Takes two any type operands and performs max."
         "Lowers based on operand types.";
 }
 
-def funcyMinOp : funcyBinOp<"minOp">{
+def funcyMinOp : funcyBinOp<"min">{
     let summary = "Binary minimum operation";
     let description = "Takes two any type operands and performs min."
         "Lowers based on operand types.";
 }
 
-def funcyEqOp : funcyBinOp<"eqOp">{
+def funcyEqOp : funcyBinOp<"eq">{
     let summary = "Check for equality";
     let description = "Takes two any type operands and checks for equality.";
 }
 
-// Advanced algerba
-def funcyHadamardProdOp : funcyBinOp<"hadamardProdOp">{
+// Advanced algebra
+def funcyHadamardProdOp : funcyBinOp<"hadamard_prod">{
     let summary = "Hadamard product";
-    let description = "Takes any two type argument and perform Hadamard product."
-        "In case of scalars may lower to scalar multiplication but for tensots"
-        "works similar to broadcast";
+    let description = "Takes two operands of any type and performs the Hadamard product. "
+        "For scalars may lower to scalar multiplication; for tensors "
+        "works elementwise with broadcasting.";
 }
 
-// Ops capturing funcitonal semantics
+// Ops capturing functional semantics
 def funcyClosureCreateOp : funcyOp<
-    "closureCreateOp",
+    "closure_create",
     [Pure, DeclareOpInterfaceMethods<SymbolUserOpInterface>]
 >{
-    let summary = "";
-    let description = "";
+    let summary = "Create a closure";
+    let description = "Partially applies the referenced global callable to the captured values.";
 
     let arguments = (ins
         FlatSymbolRefAttr:$callable,
@@ -284,7 +312,7 @@ def funcyClosureCreateOp : funcyOp<
     );
 
     let assemblyFormat = [{
-        $callable `(` $captures `)` attr-dict `:` functional-type($captures, $result) 
+        $callable `(` $captures `)` attr-dict `:` functional-type($captures, $result)
     }];
 
     let builders = [
@@ -296,9 +324,9 @@ def funcyClosureCreateOp : funcyOp<
 }
 
 // Not pure as callable may error
-def funcyClosureAppOp : funcyOp<"closureAppOp">{
-    let summary = "";
-    let description = "";
+def funcyClosureAppOp : funcyOp<"closure_app">{
+    let summary = "Apply a closure";
+    let description = "Calls a closure with the remaining arguments.";
 
     let arguments = (ins
         funcyClosureType:$closure,
