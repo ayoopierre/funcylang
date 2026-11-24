@@ -10,14 +10,14 @@ def funcyDialect : Dialect
     let cppNamespace = "::funcy::funcyd";
     let summary = "Intermediate dialect for funcylang";
     let description = [{
-        Abtractions allowin import of HIR into MLIR ecosystem.
+        Abstractions allowing import of HIR into the MLIR ecosystem.
     }];
 
     // let cppClassName = "FuncyDialect";
 
     // Enable once FuncyTypes.td and FuncyAttrs.td exist and included
-    // let useDefaultTypePrinterParser = 1;
-    // let useDefaultAttributePrinterParser = 1;
+    let useDefaultTypePrinterParser = 1;
+    let useDefaultAttributePrinterParser = 1;
 
     let dependentDialects = [
         "::mlir::func::FuncDialect",
