@@ -12,10 +12,16 @@ include "mlir/IR/SymbolInterfaces.td"               // Symbol, SymbolTable
 include "mlir/IR/OpAsmInterface.td"
 include "mlir/IR/RegionKindInterface.td"
 
-// Constant operations - one per HIR literal
 // Most of those operations have 1-1 mappings with some MLIR builtin dialect op.
+// Constant operations - one per HIR literal
+class funcyConstOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
+    mnemonic,
+    !listconcat([Pure], extraTraits)
+>{
+    let results = (outs AnyType:$result);
+}
 
-def funcyI64Op : funcyOp<"i64", [Pure]>{
+def funcyI64Op : funcyConstOp<"i64">{
     let summary = "i64 literal";
 
     let arguments = (ins I64Attr:$value);
@@ -32,7 +38,7 @@ def funcyI64Op : funcyOp<"i64", [Pure]>{
 }
 
 
-def funcyI32Op : funcyOp<"i32", [Pure]>{
+def funcyI32Op : funcyConstOp<"i32">{
     let summary = "i32 literal";
 
     let arguments = (ins I32Attr:$value);
@@ -45,7 +51,7 @@ def funcyI32Op : funcyOp<"i32", [Pure]>{
 }
 
 
-def funcyI8Op : funcyOp<"i8", [Pure]>{
+def funcyI8Op : funcyConstOp<"i8">{
     let summary = "i8 literal";
 
     let arguments = (ins I8Attr:$value);
@@ -58,7 +64,7 @@ def funcyI8Op : funcyOp<"i8", [Pure]>{
 }
 
 // We operate on bool in MLIR/LLVM this is i1
-def funcyBoolOp : funcyOp<"bool", [Pure]>{
+def funcyBoolOp : funcyConstOp<"bool">{
     let summary = "bool literal";
 
     let arguments = (ins I1Attr:$value);
@@ -72,30 +78,179 @@ def funcyBoolOp : funcyOp<"bool", [Pure]>{
 
 
 // Constant operations for custom types
-def funcyUnitOp : funcyOp<"unit", [Pure]> {
+def funcyUnitOp : funcyConstOp<"unit"> {
   let results = (outs funcyUnitType:$result);
   let assemblyFormat = "attr-dict";
 }
 
 
-def funcyWorldOp : funcyOp<"world", [Pure]> {
+def funcyWorldOp : funcyConstOp<"world"> {
   let results = (outs funcyWorldType:$result);
   let assemblyFormat = "attr-dict";
 }
 
-
 // Should not be pure - cannot be eliminated, hoisted or 
 // reordered in any way. Evaluation should end program.
+// This is why it is not a ordinary const op.
 def funcyErrorOp : funcyOp<"error"> {
   let summary = "aborts the program; a value of any type";
   let results = (outs AnyType:$result);
   let assemblyFormat = "attr-dict `:` type($result)";
 }
 
+// Unary operations
+class funcyUnaryOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
+    mnemonic,
+    !listconcat([Pure], extraTraits)
+>{
+    let arguments = (ins AnyType:$arg);
+    let results = (outs AnyType:$result);
 
-// Builtins
-// Scalar builtins
+    let builders = [
+        OpBuilder<(ins "::mlir::Value":$arg)>,
+    ];
+}
 
+def funcyTransposeOp : funcyUnaryOp<"transposeOp">{
+    let summary = "Rank-2 tensor transposition";
+    let description = "Perform transposition of a rank-2 tensor";
+}
 
+def funcyPermuteOp : funcyUnaryOp<"permuteOp">{
+    let summary = "";
+
+    let arguments = (ins
+        AnyType:$arg,
+        DenseI64ArrayAttr:$permutation // Not SSA argument - compile time attribute
+    );
+
+    // Here MLIR does not like ambiguity on return type.
+    let assemblyFormat =
+        "$arg `,` $permutation attr-dict `:` type($arg) `->` type($result)";
+
+    // We require front to provide this as additional builtin specialization info
+    let builders = [
+        OpBuilder<(ins
+            "::mlir::Value":$arg,
+            "::llvm::ArrayRef<int64_t>":$permutation
+        )>,
+    ];
+}
+
+def funcyReshapeOp : funcyUnaryOp<"reshapeOp">{
+    let summary = "";
+    let description = "";
+
+    let arguments = (ins
+        AnyType:$arg,
+        DenseI64ArrayAttr:$shape
+    );
+
+    let assemblyFormat =
+        "$arg `,` $shape attr-dict `:` type($arg) `->` type($result)";
+
+    let builders = [
+        OpBuilder<(ins
+            "::mlir::Value":$arg,
+            "::llvm::ArrayRef<int64_t>":$shape
+        )>,
+    ];
+}
+
+def funcyCastOp : funcyUnaryOp<"castOp">{
+    let summary = "";
+    let description = "";
+
+    let arguments = (ins
+        AnyType:$arg,
+        TypeAttr:$targetType
+    );
+
+    let assemblyFormat =
+        "$arg `,` $targetType attr-dict `:` type($arg) `->` type($result)";
+
+    let builders = [
+        OpBuilder<(ins
+            "::mlir::Value":$arg,
+            "::mlir::Type":$targetType
+        )>,
+    ];
+}
+
+// Binary operations
+class funcyBinOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
+    mnemonic,
+    !listconcat([Pure], extraTraits)
+>{
+    let arguments = (ins AnyType:$lhs, AnyType:$rhs);
+    let results = (outs AnyType:$result);
+
+    let builders = [
+        OpBuilder<(ins "::mlir::Value":$lhs, "::mlir::Value":$rhs)>,
+    ];
+}
+
+// Basic arithmetic
+def funcyAddOp : funcyBinOp<"addOp", [SameOperandsAndResultType]> {
+    let summary = "Binary addition operation";
+    let description = "Takes two any type operands and performs addition."
+        "Lowers based on operand types.";
+}
+
+def funcySubOp : funcyBinOp<"subOp", [SameOperandsAndResultType]>{
+    let summary = "Binary substraction operation";
+    let description = "Takes two any type operands and performs substraction."
+        "Lowers based on operand types.";
+}
+
+def funcyMulOp : funcyBinOp<"mulOp">{
+    let summary = "Binary multiplication operation";
+    let description = "Takes two any type operands and performs multiplication."
+        "Lowers based on operand types.";
+}
+
+def funcyDivOp : funcyBinOp<"divOp">{
+    let summary = "Binary division operation";
+    let description = "Takes two any type operands and performs division."
+        "Lowers based on operand types.";
+}
+
+def funcyAndOp : funcyBinOp<"andOp">{
+    let summary = "Binary and operation";
+    let description = "Takes two any type operands and performs division."
+        "Lowers based on operand types.";
+}
+
+def funcyOrOp : funcyBinOp<"orOp">{
+    let summary = "Binary and operation";
+    let description = "Takes two any type operands and performs division."
+        "Lowers based on operand types.";
+}
+
+// Max, min, eq ...
+def funcyMaxOp : funcyBinOp<"maxOp">{
+    let summary = "Binary maximum operation";
+    let description = "Takes two any type operands and performs max."
+        "Lowers based on operand types.";
+}
+
+def funcyMinOp : funcyBinOp<"minOp">{
+    let summary = "Binary minimum operation";
+    let description = "Takes two any type operands and performs min."
+        "Lowers based on operand types.";
+}
+
+def funcyEqOp : funcyBinOp<"eqOp">{
+    let summary = "Check for equality";
+    let description = "Takes two any type operands and checks for equality.";
+}
+
+// Advanced algerba
+def funcyHadamardProdOp : funcyBinOp<"hadamardProdOp">{
+    let summary = "Hadamard product";
+    let description = "Takes any two type argument and perform Hadamard product."
+        "In case of scalars may lower to scalar multiplication but for tensots"
+        "works similar to broadcast";
+} 
 
 #endif
