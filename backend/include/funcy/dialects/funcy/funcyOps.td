@@ -27,7 +27,9 @@ def funcyI64Op : funcyConstOp<"i64">{
     let arguments = (ins I64Attr:$value);
     let results = (outs AnySignlessInteger:$result);
 
-    let assemblyFormat = "$value attr-dict `:` type($result)";
+    let assemblyFormat = [{
+        $value attr-dict `:` type($result)
+    }];
     let builders = [
         OpBuilder<(ins "int64_t":$value)>
         // WARNING: Adding custom builder will make mlir-tablegen
@@ -44,7 +46,9 @@ def funcyI32Op : funcyConstOp<"i32">{
     let arguments = (ins I32Attr:$value);
     let results = (outs AnySignlessInteger:$result);
 
-    let assemblyFormat = "$value attr-dict `:` type($result)";
+    let assemblyFormat = [{
+        $value attr-dict `:` type($result)
+    }];
     let builders = [
         OpBuilder<(ins "int32_t":$value)>
     ];
@@ -57,7 +61,9 @@ def funcyI8Op : funcyConstOp<"i8">{
     let arguments = (ins I8Attr:$value);
     let results = (outs AnySignlessInteger:$result);
 
-    let assemblyFormat = "$value attr-dict `:` type($result)";
+    let assemblyFormat = [{
+        $value attr-dict `:` type($result)
+    }];
     let builders = [
         OpBuilder<(ins "int8_t":$value)>
     ];
@@ -70,7 +76,9 @@ def funcyBoolOp : funcyConstOp<"bool">{
     let arguments = (ins I1Attr:$value);
     let results = (outs AnySignlessInteger:$result);
 
-    let assemblyFormat = "$value attr-dict `:` type($result)";
+    let assemblyFormat = [{
+        $value attr-dict `:` type($result)
+    }];
     let builders = [
         OpBuilder<(ins "bool":$value)>
     ];
@@ -79,23 +87,25 @@ def funcyBoolOp : funcyConstOp<"bool">{
 
 // Constant operations for custom types
 def funcyUnitOp : funcyConstOp<"unit"> {
-  let results = (outs funcyUnitType:$result);
-  let assemblyFormat = "attr-dict";
+    let results = (outs funcyUnitType:$result);
+    let assemblyFormat = [{ attr-dict }];
 }
 
 
 def funcyWorldOp : funcyConstOp<"world"> {
-  let results = (outs funcyWorldType:$result);
-  let assemblyFormat = "attr-dict";
+    let results = (outs funcyWorldType:$result);
+    let assemblyFormat = [{ attr-dict }];
 }
 
 // Should not be pure - cannot be eliminated, hoisted or 
 // reordered in any way. Evaluation should end program.
 // This is why it is not a ordinary const op.
 def funcyErrorOp : funcyOp<"error"> {
-  let summary = "aborts the program; a value of any type";
-  let results = (outs AnyType:$result);
-  let assemblyFormat = "attr-dict `:` type($result)";
+    let summary = "aborts the program; a value of any type";
+    let results = (outs AnyType:$result);
+    let assemblyFormat = [{
+        attr-dict `:` type($result)
+    }];
 }
 
 // Unary operations
@@ -125,8 +135,9 @@ def funcyPermuteOp : funcyUnaryOp<"permuteOp">{
     );
 
     // Here MLIR does not like ambiguity on return type.
-    let assemblyFormat =
-        "$arg `,` $permutation attr-dict `:` type($arg) `->` type($result)";
+    let assemblyFormat = [{
+        $arg `,` $permutation attr-dict `:` functional-type($arg, $result)
+    }];
 
     // We require front to provide this as additional builtin specialization info
     let builders = [
@@ -146,8 +157,9 @@ def funcyReshapeOp : funcyUnaryOp<"reshapeOp">{
         DenseI64ArrayAttr:$shape
     );
 
-    let assemblyFormat =
-        "$arg `,` $shape attr-dict `:` type($arg) `->` type($result)";
+    let assemblyFormat = [{
+        $arg `,` $shape attr-dict `:` functional-type($arg, $result)
+    }];
 
     let builders = [
         OpBuilder<(ins
@@ -166,8 +178,9 @@ def funcyCastOp : funcyUnaryOp<"castOp">{
         TypeAttr:$targetType
     );
 
-    let assemblyFormat =
-        "$arg `,` $targetType attr-dict `:` type($arg) `->` type($result)";
+    let assemblyFormat = [{
+        $arg `,` $targetType attr-dict `:` functional-type($arg, $result)
+    }];
 
     let builders = [
         OpBuilder<(ins
@@ -251,6 +264,54 @@ def funcyHadamardProdOp : funcyBinOp<"hadamardProdOp">{
     let description = "Takes any two type argument and perform Hadamard product."
         "In case of scalars may lower to scalar multiplication but for tensots"
         "works similar to broadcast";
-} 
+}
+
+// Ops capturing funcitonal semantics
+def funcyClosureCreateOp : funcyOp<
+    "closureCreateOp",
+    [Pure, DeclareOpInterfaceMethods<SymbolUserOpInterface>]
+>{
+    let summary = "";
+    let description = "";
+
+    let arguments = (ins
+        FlatSymbolRefAttr:$callable,
+        Variadic<AnyType>:$captures
+    );
+
+    let results = (outs
+        funcyClosureType:$result
+    );
+
+    let assemblyFormat = [{
+        $callable `(` $captures `)` attr-dict `:` functional-type($captures, $result) 
+    }];
+
+    let builders = [
+        OpBuilder<(ins
+            "::llvm::StringRef":$callable,
+            "::llvm::ArrayRef<::mlir::Value>":$captures
+        )>
+    ];
+}
+
+// Not pure as callable may error
+def funcyClosureAppOp : funcyOp<"closureAppOp">{
+    let summary = "";
+    let description = "";
+
+    let arguments = (ins
+        funcyClosureType:$closure,
+        Variadic<AnyType>:$args
+    );
+
+    let results = (outs
+        AnyType:$result
+    );
+
+    let assemblyFormat = [{
+        $closure `(` $args `)` attr-dict `:` type($closure) `,` functional-type($args, $result)
+    }];
+}
 
 #endif
