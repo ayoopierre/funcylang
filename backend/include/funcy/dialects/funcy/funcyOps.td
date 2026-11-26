@@ -227,7 +227,15 @@ class funcyBinOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
     let results = (outs AnyType:$result);
 
     let builders = [
-        OpBuilder<(ins "::mlir::Value":$lhs, "::mlir::Value":$rhs)>,
+        OpBuilder<
+            (ins "::mlir::Type":$retType, "::mlir::Value":$lhs, "::mlir::Value":$rhs),
+            [{
+                // When passing variables to tbl-gened builders do not use "$"
+                // Here we use normal builder overload
+                // build : builder, state, type, opereands..., attributes
+                build($_builder, $_state, retType, lhs, rhs);
+            }]
+        >,
     ];
 }
 
@@ -317,8 +325,8 @@ def funcyClosureCreateOp : funcyOp<
 
     let builders = [
         OpBuilder<(ins
-            "::llvm::StringRef":$callable,
-            "::llvm::ArrayRef<::mlir::Value>":$captures
+            "::mlir::FlatSymbolRefAttr":$callable,
+            "::llvm::ArrayRef<mlir::Value>":$captures
         )>
     ];
 }
@@ -342,4 +350,28 @@ def funcyClosureAppOp : funcyOp<"closure_app">{
     }];
 }
 
+def funcyPackOp : funcyOp<"pack">{
+    let summary = "";
+    let description = "";
+
+    let arguments = (ins
+        StrAttr:$tag,
+        Variadic<AnyType>:$args
+    );
+
+    let results = (outs
+        Variadic<AnyType>:$result
+    );
+
+    let assemblyFormat = [{
+        $tag `(` $args `)` attr-dict `,` type($args) `->` type($result)
+    }];
+
+    let builders = [{
+        OpBuilder<(ins
+            "::llvm::StringRef":$tag,
+            "::llvm::ArrayRef<::mlir::Value>":$args
+        )>
+    }];
+}
 #endif
