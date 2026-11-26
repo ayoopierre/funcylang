@@ -96,4 +96,13 @@ void funcyCastOp::build(::mlir::OpBuilder &builder,
   /* Operand and target type info should be sufficient to lower later */
   build(builder, opState, targetType, arg);
 }
+
+void funcyClosureCreateOp::build(::mlir::OpBuilder &builder,
+                          ::mlir::OperationState &opState,
+                          ::mlir::FlatSymbolRefAttr callable,
+                          ::llvm::ArrayRef<::mlir::Value> captures) {
+  (void)builder;
+  opState.addAttribute("callable", callable);
+  opState.addOperands(captures);
+}
 } // namespace funcy::funcyd
