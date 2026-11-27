@@ -17,5 +17,8 @@
 #include <mlir/Interfaces/FunctionInterfaces.h>
 #include <mlir/Interfaces/ControlFlowInterfaces.h>
 
+/* Custom builder dependency */
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+
 #define GET_OP_CLASSES
 #include <funcy/dialects/funcy/FuncyOps.h.inc>

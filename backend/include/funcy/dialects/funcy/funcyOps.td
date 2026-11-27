@@ -325,13 +325,14 @@ def funcyClosureCreateOp : funcyOp<
 
     let builders = [
         OpBuilder<(ins
-            "::mlir::FlatSymbolRefAttr":$callable,
+            "::mlir::func::FuncOp":$callable,
             "::llvm::ArrayRef<mlir::Value>":$captures
         )>
     ];
 }
 
 // Not pure as callable may error
+// Can be formed with generic builder
 def funcyClosureAppOp : funcyOp<"closure_app">{
     let summary = "Apply a closure";
     let description = "Calls a closure with the remaining arguments.";
@@ -367,11 +368,11 @@ def funcyPackOp : funcyOp<"pack">{
         $tag `(` $args `)` attr-dict `,` type($args) `->` type($result)
     }];
 
-    let builders = [{
+    let builders = [
         OpBuilder<(ins
             "::llvm::StringRef":$tag,
             "::llvm::ArrayRef<::mlir::Value>":$args
-        )>
-    }];
+        )>,
+    ];
 }
 #endif

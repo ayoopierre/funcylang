@@ -1,4 +1,5 @@
 #include <funcy/dialects/funcy/funcyOps.h>
+#include <funcy/dialects/funcy/funcyTypes.h>
 
 #include <mlir/IR/Builders.h>
 #include <mlir/IR/OpImplementation.h>
@@ -25,6 +26,11 @@ namespace funcy::funcyd {
  defined in table gen, it may also take range of named attributes. Note
  however that those attributes are applied to the op itself not operands
  or the return type.
+*/
+
+/*
+ NOTE: Actually custom builders may be a bad idea. The walker itself may
+ capture this logic.
 */
 
 void funcyConstI64Op::build(::mlir::OpBuilder &builder,
@@ -98,11 +104,13 @@ void funcyCastOp::build(::mlir::OpBuilder &builder,
 }
 
 void funcyClosureCreateOp::build(::mlir::OpBuilder &builder,
-                          ::mlir::OperationState &opState,
-                          ::mlir::FlatSymbolRefAttr callable,
-                          ::llvm::ArrayRef<::mlir::Value> captures) {
-  (void)builder;
-  opState.addAttribute("callable", callable);
+                                 ::mlir::OperationState &opState,
+                                 ::mlir::func::FuncOp func,
+                                 ::llvm::ArrayRef<::mlir::Value> captures) {
   opState.addOperands(captures);
+  opState.addAttribute("callable",
+                       ::mlir::FlatSymbolRefAttr::get(func.getOperation()));
+  opState.addTypes(
+      {ClosureType::get(builder.getContext(), func.getFunctionType())});
 }
 } // namespace funcy::funcyd
