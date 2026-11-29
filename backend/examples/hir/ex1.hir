@@ -1,29 +1,30 @@
 {
     "funcs": [
         {
-            "expr": "func",
             "name": "add",
             "args": [
-	            {"loc": 0, "usage": "1"},
-	            {"loc": 1, "usage": "1"}
-	        ],
+                {"loc": 0, "usage": "1", "type": { "name": "i32" }},
+                {"loc": 1, "usage": "1", "type": { "name": "i32" }}
+            ],
+            "ret": { "name": "i32" },
             "body": {
                 "expr": "app",
+                "type": { "name": "i32" },
                 "func": {
                     "expr": "blt",
+                    "type": {
+                        "name": "function",
+                        "args": [{ "name": "i32" }, { "name": "i32" }],
+                        "ret": { "name": "i32" }
+                    },
                     "name": "intadd"
                 },
                 "args": [
-                    {
-                        "expr": "loc",
-                        "loc": 0
-                    },
-                    {
-                        "expr": "loc",
-                        "loc": 1
-                    }
+                    { "expr": "loc", "type": { "name": "i32" }, "loc": 0 },
+                    { "expr": "loc", "type": { "name": "i32" }, "loc": 1 }
                 ]
             }
         }
-    ]
+    ],
+    "cafs": []
 }
