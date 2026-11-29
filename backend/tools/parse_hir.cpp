@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <funcy/hir/hirDump.h>
 #include <funcy/hir/JsonParser.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Support/MemoryBuffer.h>
@@ -22,7 +23,9 @@ int main(int argc, char **argv) {
     llvm::errs() << llvm::toString(program.takeError()) << '\n';
     return 1;
   }
-  std::printf("Program parsed...\n");
+  llvm::outs() << "Program parsed...\n";
+
+  funcy::hir::dumpHirProgram(*program);
 
   return 0;
 }
