@@ -14,11 +14,6 @@ public:
   case Expr::Kind::K:                                                          \
     return self().visit(static_cast<const C &>(e));
 #include <funcy/hir/hirExprs.h>
-
-    case Expr::Kind::FuncDef:
-    case Expr::Kind::CafDef:
-      /* Func/Caf definition not really a expression */
-      break;
     }
 
     llvm_unreachable("visit called on non expr node");
