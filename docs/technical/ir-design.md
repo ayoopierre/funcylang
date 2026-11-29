@@ -1,3 +1,32 @@
+# Types
+Every type is a JSON object whose `"name"` field holds its mnemonic. Scalar types reuse the MLIR builtin types.
+
+The frontend type checks the program before emitting it. Type annotations in the IR are the results of that type checking. **The backend performs no type inference or checking. It trusts the annotations** and uses them to pick ops and their result types during HIR to MLIR translation.
+
+| mnemonic | name | MLIR mapping | description |
+| -------- | ---- | ------------ | ----------- |
+| "i1" | Boolean type | `i1` | Type of boolean values, eg. `{ "name": "i1" }` |
+| "i8" | Character type | `i8` | Type representing a character, eg. `{ "name": "i8" }` |
+| "i32", "i64" | Integer type | `i32`, `i64` | Type representing a scalar integer value, eg. `{ "name": "i32" }` |
+| "f32", "f64" | Floating point type | `f32`, `f64` | Type representing a scalar floating point value, eg. `{ "name": "f32" }` |
+| "unit" | Unit type | `!funcy.unit` | Type of the unit value, eg. `{ "name": "unit" }` |
+| "world" | World type | `!funcy.world` | Type of the world token, eg. `{ "name": "world" }` |
+| "tensor" | Tensor type | `tensor<...>` | Type representing a tensor. Holds its shape and the type of its elements (a scalar type object). A dimension of `-1` is dynamic (`?` in MLIR), eg. `{ "name": "tensor", "shape": [2, -1], "datatype": { "name": "f32" } }` |
+| "function" | Function type | `FunctionType` / `!funcy.closure<...>` | Type of a callable. Builtins must be fully saturated, while builtins like `map` take a callable as an argument, so callables need a type. It gives a flat (non-curried) argument list and the return type, eg. `{ "name": "function", "args": [{...}, ...], "ret": {...} }` |
+| "pack" | Packed value type | `!funcy.pack` | Opaque type of every value built by a *pack* expression (a heap cell holding a tag and the packed fields). The IR declares no algebraic data types (see *Packed values*), eg. `{ "name": "pack" }` |
+| "any" | Any type | `!funcy.any` | Escape hatch only (see *The any type*) |
+
+## Packed values
+The IR has no algebraic data type declarations. Every packed value has the opaque type `pack`. The tag is an attribute of the *pack* expression and of each *match* alternative, and it is not part of the type:
+- **Packing:** the field types are the types of the arguments of the *app* that applies the *pack* expression.
+- **Unpacking:** the field types are the types of the `binds` of the matching *match* alternative.
+
+The tag is a runtime property of the value and is read by *match*. In general it cannot be known statically, because an `if`, a `match`, a function argument or a list tail can hold values with different tags.
+
+Optionally, when the frontend knows the tag statically, it may add it to the type as a hint, eg. `{ "name": "pack", "tag": 1 }`. The backend may use it to skip the tag check, but correctness must never depend on it.
+
+## The any type
+A fully typed program contains no `any`. The frontend should monomorphise polymorphic functions by emitting one specialised copy per instantiation (eg. `map_i32_f32`). `any` remains in the grammar only as a transitional escape hatch. A program that contains it relies on a type inference and specialisation pass on the MLIR side. Builtins cannot be `any`-typed.
 # Program
 A program consists of a set of functions and a set of CAFs (Constant Applicative Form) which are argument-less functions and are basically lazy global constants.
 ```json
@@ -7,16 +36,19 @@ A program consists of a set of functions and a set of CAFs (Constant Applicative
 }
 ```
 # Functions
-Every function has a name, a list of arguments (local bindings) and a single expression as the body.
+Every function has a name, a list of arguments (local bindings), a return type and a single expression as the body. The function signature is `(args[*].type) -> ret`, which maps directly to the `func.func` type. The arity of a function is always the length of `args`. If `ret` is itself a `function` type, the function returns a closure.
+
+**Typing:** `body.type` is equal to `ret`.
 ```json
 {
 	"name": "...",
 	"args": [...],
+	"ret": {...},
 	"body": {...}
 }
 ```
 # Local bindings
-Local binding are local variable names represented by an integer unique to the whole program (to not worry about variable name shadowing) along with a usage specifier and type. They appear as function arguments and variables bound by *let* and *match* expressions.
+Local bindings are local variable names represented by an integer unique to the whole program (to not worry about variable name shadowing) along with a usage specifier and type. They appear as function arguments and variables bound by *let* and *match* expressions.
 The possible usage specifiers and their meaning are as follows:
 
 | specifier | name   | meaning                                                                |
@@ -27,31 +59,25 @@ The possible usage specifiers and their meaning are as follows:
 | "S"       | strict | this variable is used one or more times (depending on execution path)  |
 | "L"       | lazy   | this variable is used zero or more times (depending on execution path) |
 
-The possible type specifiers and their meaning are as follows (scalar types are re-used in MLIR compatible manner):
-| mnemonic | name | type |
-| -------- | ---- | ---- |
-| "any" | Any type | Type representing any. Builtins cannot be any-typed, therefore type of any-typed CAF or function may be infered looking at types of internal expressions. Eg. `{ "name": "any" }` |
-| "i32", "i64" | Integer type | Type representing a scalar integer value, eg. `{ "name" : "i32" }` |
-| "f32", "f64" | Floating point type | Type representing a scalar floating point value, eg. `{ "name" : "f32" }` |
-| "i8" | Character type | Type representing a character, eg `{ name : "i8" }` |
-| "tensor" | Tensor type | Type representing a tensor, holds information about shape and underlying datatype, eg. `{ "name" : "tensor", "shape" : [dim1, ...], "datatype" : "f32" }` |
-| "function" | Function type | Since builtin function have to be fully saturated, and we have builtin like `map` which takes a callable as parameter, and type inference propagates from bottom up, we need to specify function type. It should provide argument list and return type, eg. `{ "name": "function", "args": [{...}, ...]}, "ret": {...}}` |
 ```json
 {
 	"loc": n,
 	"usage": "X",
-	"type" : {
-		"name" : "tensor",
-		"shape" : [2, 2],
-		"datatype" : "i32"
+	"type": {
+		"name": "tensor",
+		"shape": [2, 2],
+		"datatype": { "name": "i32" }
 	}
 }
 ```
 # CAFs
-A CAF is defined the same as a function except that it has no arguments. It might be also necessary to emit two symbols for each CAF during compilation: one for the location in static memory and one for the function calculating its value in order for the CAF to work as a static thunk.
+A CAF is defined the same as a function except that it has no arguments, and it declares the type of its value instead of a return type. A CAF may be function-typed (eg. a point-free definition `inc = add 1`), in which case referencing it yields a closure. It might be also necessary to emit two symbols for each CAF during compilation: one for the location in static memory and one for the function calculating its value in order for the CAF to work as a static thunk.
+
+**Typing:** `body.type` is equal to `type`.
 ```json
 {
 	"name": "...",
+	"type": {...},
 	"body": {...}
 }
 ```
@@ -60,64 +86,94 @@ Expressions form the bodies of functions and CAFs and might be also nested insid
 ```json
 {
 	"expr": "...",
+	"type": {...},
 	...
 }
 ```
+**Every expression carries a mandatory `"type"` field: the type of the value it evaluates to.** Each expression becomes one or more MLIR ops, and the type of the resulting value is read directly from this field. Some annotations are redundant (eg. a *loc* has the same type as its binding). They are kept on purpose so that the translation of a node never needs to look anything up.
 ## *func*
 A reference to a global function with the given name.
+
+**Typing:** a `function` type equal to the signature of the referenced function. **Lowering:** a symbol reference. When used on its own (not as the left side of an *app*), it becomes `funcy.closure_create @name()` with no captures.
 ```json
 {
 	"expr": "func",
+	"type": { "name": "function", "args": [...], "ret": {...} },
 	"name": "..."
 }
 ```
 ## *caf*
 A reference to a CAF with the given name.
+
+**Typing:** the declared `type` of the CAF. **Lowering:** loads (and forces) the CAF's thunk.
 ```json
 {
 	"expr": "caf",
+	"type": {...},
 	"name": "..."
 }
 ```
 ## *blt*
 A reference to a compiler built-in function with the given name. Can only appear as the left side of an *app* expression with the number of arguments matching its arity.
+
+**Typing:** the `function` type of **this particular use** of the builtin, eg. `intadd` has `{ "name": "function", "args": [i32, i32], "ret": i32 }`. This selects the op and resolves overloaded builtins (eg. `add` on scalars versus tensors).
 ```json
 {
 	"expr": "blt",
+	"type": { "name": "function", "args": [...], "ret": {...} },
 	"name": "..."
 }
 ```
 ## *loc*
 A reference to a previously bound local variable.
+
+**Typing:** the type of its binding. **Lowering:** the SSA value bound to the variable.
 ```json
 {
 	"expr": "loc",
+	"type": {...},
 	"loc": n
 }
 ```
 ## *app*
-This expression represents a call to the function "func" with the arguments given in "args". Note that the expression "func" might be a *func*, *caf*, *blt*, *loc* or *pack*. **The number of arguments in "args" might not match the arity of the *fun* expression** or might not be known (for *caf* and *loc*).
+This expression represents a call to the function "func" with the arguments given in "args". Note that the expression "func" might be a *func*, *caf*, *blt*, *loc* or *pack*. **The number of arguments in "args" might not match the arity of the "func" expression**.
+
+**Typing:** let `func.type` be `{ "name": "function", "args": [A1, ..., An], "ret": R }` and let `m` be the length of `args`. Then `args[i].type` is `Ai`, and:
+
+| case | `type` | lowering |
+| ---- | ------ | -------- |
+| `m == n` (saturated) | `R` | `func.call` for *func*, the builtin op for *blt*, `funcy.pack` for *pack*, `funcy.closure_app` for *caf* and *loc* |
+| `m < n` (partial) | `{ "name": "function", "args": [A(m+1), ..., An], "ret": R }` | `funcy.closure_create`, result `!funcy.closure<(A(m+1), ..., An) -> R>` (or `funcy.closure_app` returning a closure when "func" is already a closure) |
+| `m > n` (oversaturated) | not allowed | the frontend emits nested *app* expressions instead: a saturated *app* whose result (of `function` type) is applied to the remaining arguments |
+
+*blt* and *pack* must always be saturated (`m == n`).
 ```json
 {
 	"expr": "app",
+	"type": {...},
 	"func": {...},
-	"args": [...],
+	"args": [...]
 }
 ```
 ## *let*
 Calculates the value of the expression "bind" and binds it to the local binding "loc" then returns the value of "body" in which the local variable might appear as a *loc* expression.
+
+**Typing:** `type` is equal to `body.type`, and `loc.type` is equal to `bind.type`.
 ```json
 {
 	"expr": "let",
+	"type": {...},
 	"loc": {"loc": n, "usage": "X", "type": {...}},
 	"bind": {...},
 	"body": {...}
 }
 ```
 ## *if*
+**Typing:** `cond.type` is `i1`, and `type`, `then.type` and `else.type` are all equal. **Lowering:** `scf.if`.
 ```json
 {
 	"expr": "if",
+	"type": {...},
 	"cond": {...},
 	"then": {...},
 	"else": {...}
@@ -125,9 +181,12 @@ Calculates the value of the expression "bind" and binds it to the local binding 
 ```
 ## *match*
 Evaluates the expression "scrutinee" which must return a *pack* value. It then checks the tag against the list of "alts" and unpacks the values previously packed and binds them to the local variables in "binds". The number of unpacked values and binds must be the same. It then evaluates the expression "body" in which the bound values might appear as *loc* expressions.
+
+**Typing:** `scrutinee.type` is `pack`, and `type` is equal to every `alts[i].body.type`. The types of `binds` give the types (and so the layout) of the unpacked fields. **Lowering:** a switch on the runtime tag, then each alternative unpacks its fields using its `binds` types.
 ```json
 {
 	"expr": "match",
+	"type": {...},
 	"scrutinee": {...},
 	"alts": [
 		{
@@ -141,90 +200,213 @@ Evaluates the expression "scrutinee" which must return a *pack* value. It then c
 ```
 ## *pack*
 Can only appear as the left side of an *app* expression with the number of arguments matching its "arity" or on its own if "arity" is 0. When applied to **k** values, constructs a new value containing the tag **t** and all the values it's been applied to.
+
+**Typing:** if "arity" is 0, `{ "name": "pack" }`. Otherwise a `function` type that takes the **k** field types and returns `{ "name": "pack" }`. **Lowering:** `funcy.pack` with the tag as an attribute.
 ```json
 {
 	"expr": "pack",
+	"type": {...},
 	"tag": t,
-	"arity": k,
+	"arity": k
 }
 ```
 ## *int*
-Literal expression, returns an integer value.
+Literal expression, returns an integer value. The width comes from `type`, so "val" is just a JSON number.
+
+**Typing:** `i32` or `i64`. **Lowering:** `funcy.const_i32` / `funcy.const_i64`.
 ```json
 {
 	"expr": "int",
-	"val": n,
+	"type": { "name": "i32" },
+	"val": n
 }
 ```
 ## *char*
 Literal expression, returns a character value.
+
+**Typing:** `i8`. **Lowering:** `funcy.const_i8`.
 ```json
 {
 	"expr": "char",
+	"type": { "name": "i8" },
 	"val": "x"
 }
 ```
 ## *true*
 Literal expression, returns the boolean value "true".
+
+**Typing:** `i1`. **Lowering:** `funcy.const_bool`.
 ```json
 {
-	"expr": "true"
+	"expr": "true",
+	"type": { "name": "i1" }
 }
 ```
 ## *false*
 Literal expression, returns the boolean value "false".
+
+**Typing:** `i1`. **Lowering:** `funcy.const_bool`.
 ```json
 {
-	"expr": "false"
+	"expr": "false",
+	"type": { "name": "i1" }
 }
 ```
 ## *unit*
 Literal expression, returns the unit value.
+
+**Typing:** `unit`. **Lowering:** `funcy.unit`.
 ```json
 {
-	"expr": "unit"
+	"expr": "unit",
+	"type": { "name": "unit" }
 }
 ```
 ## *world*
 Literal expression, returns the value "world". Normally only appears once in the function `_lang_start` applied to the CAF `main`. (a world value will never be read in a correct program so it might as well be implemented as a null pointer)
+
+**Typing:** `world`. **Lowering:** `funcy.world`.
 ```json
 {
-	"expr": "world"
+	"expr": "world",
+	"type": { "name": "world" }
 }
 ```
 ## *error*
 Ends the execution of the program (with a failure exit code) when evaluated.
+
+**Typing:** whatever concrete type the surrounding context expects (eg. the type of the other branch of an *if*). **Lowering:** `funcy.error` with that result type.
 ```json
 {
-	"expr": "error"
+	"expr": "error",
+	"type": {...}
 }
 ```
-# Example
-Example of a function that adds two integers using the compiler builtin `intadd`.
+# Typing invariants
+The frontend guarantees the following. The backend does not check them again:
+- Every expression has a `"type"`. A fully typed program contains no `any`.
+- Function: `body.type == ret`. CAF: `body.type == type`.
+- *loc*: `type` is the type of its binding. *func* / *caf*: `type` is the signature / declared type of the referenced symbol.
+- *app*: as given in the *app* section. There is no oversaturation. *blt* and *pack* are always saturated.
+- *let*: `loc.type == bind.type` and `type == body.type`.
+- *if*: `cond.type` is `i1` and `type == then.type == else.type`.
+- *match*: `scrutinee.type` is `pack` and `type == alts[i].body.type` for every alternative.
+- For a given tag, the field types used when packing match the `binds` types used when unpacking.
+# Examples
+## Adding two integers
+A function that adds two integers using the compiler builtin `intadd`.
 ```json
 {
     "funcs": [
         {
             "name": "add",
             "args": [
-	            {"loc": 0, "usage": "1", "type" : { "name" : "int" }},
-	            {"loc": 1, "usage": "1", "type" : { "name" : "int" }}
-	        ],
+                {"loc": 0, "usage": "1", "type": { "name": "i32" }},
+                {"loc": 1, "usage": "1", "type": { "name": "i32" }}
+            ],
+            "ret": { "name": "i32" },
             "body": {
                 "expr": "app",
+                "type": { "name": "i32" },
                 "func": {
                     "expr": "blt",
+                    "type": {
+                        "name": "function",
+                        "args": [{ "name": "i32" }, { "name": "i32" }],
+                        "ret": { "name": "i32" }
+                    },
                     "name": "intadd"
                 },
                 "args": [
+                    { "expr": "loc", "type": { "name": "i32" }, "loc": 0 },
+                    { "expr": "loc", "type": { "name": "i32" }, "loc": 1 }
+                ]
+            }
+        }
+    ],
+    "cafs": []
+}
+```
+## Partial application and packed values
+Here `inc = add 1` is a function-typed CAF built by partial application, so it lowers to `funcy.closure_create`. `singleton x = Cons x Nil` packs a list cell (tag 0 is `Nil` with no fields, and tag 1 is `Cons` with fields `i32` and `pack`). `head xs` unpacks it again, using its `binds` for the field types. The `add` function from the previous example is omitted.
+```json
+{
+    "funcs": [
+        {
+            "name": "singleton",
+            "args": [{"loc": 2, "usage": "1", "type": { "name": "i32" }}],
+            "ret": { "name": "pack" },
+            "body": {
+                "expr": "app",
+                "type": { "name": "pack" },
+                "func": {
+                    "expr": "pack",
+                    "type": {
+                        "name": "function",
+                        "args": [{ "name": "i32" }, { "name": "pack" }],
+                        "ret": { "name": "pack" }
+                    },
+                    "tag": 1,
+                    "arity": 2
+                },
+                "args": [
+                    { "expr": "loc", "type": { "name": "i32" }, "loc": 2 },
+                    { "expr": "pack", "type": { "name": "pack" }, "tag": 0, "arity": 0 }
+                ]
+            }
+        },
+        {
+            "name": "head",
+            "args": [{"loc": 3, "usage": "1", "type": { "name": "pack" }}],
+            "ret": { "name": "i32" },
+            "body": {
+                "expr": "match",
+                "type": { "name": "i32" },
+                "scrutinee": { "expr": "loc", "type": { "name": "pack" }, "loc": 3 },
+                "alts": [
                     {
-                        "expr": "loc",
-                        "loc": 0
+                        "tag": 0,
+                        "binds": [],
+                        "body": { "expr": "error", "type": { "name": "i32" } }
                     },
                     {
-                        "expr": "loc",
-                        "loc": 1
+                        "tag": 1,
+                        "binds": [
+                            {"loc": 4, "usage": "1", "type": { "name": "i32" }},
+                            {"loc": 5, "usage": "0", "type": { "name": "pack" }}
+                        ],
+                        "body": { "expr": "loc", "type": { "name": "i32" }, "loc": 4 }
                     }
+                ]
+            }
+        }
+    ],
+    "cafs": [
+        {
+            "name": "inc",
+            "type": {
+                "name": "function",
+                "args": [{ "name": "i32" }],
+                "ret": { "name": "i32" }
+            },
+            "body": {
+                "expr": "app",
+                "type": {
+                    "name": "function",
+                    "args": [{ "name": "i32" }],
+                    "ret": { "name": "i32" }
+                },
+                "func": {
+                    "expr": "func",
+                    "type": {
+                        "name": "function",
+                        "args": [{ "name": "i32" }, { "name": "i32" }],
+                        "ret": { "name": "i32" }
+                    },
+                    "name": "add"
+                },
+                "args": [
+                    { "expr": "int", "type": { "name": "i32" }, "val": 1 }
                 ]
             }
         }
