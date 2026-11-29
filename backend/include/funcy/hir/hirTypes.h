@@ -12,21 +12,40 @@ namespace funcy::hir {
 class Type {
 public:
   enum class Kind {
-    AnyType,
-    UnitType,
-    WorldType,
-    PackType,
-    I1Type,
-    I8Type,
-    I32Type,
-    I64Type,
-    F32Type,
-    F64Type,
-    FuncType,
-    TensorType
+    Any,
+    Unit,
+    World,
+    Pack,
+    I1,
+    I8,
+    I32,
+    I64,
+    F32,
+    F64,
+    Func,
+    Tensor
   };
 
   inline Kind getKind() const { return kind; };
+
+  /* Same names as used in the JSON HIR format */
+  inline const char *getName() const {
+    switch (kind) {
+    case Kind::Any:    return "any";
+    case Kind::Unit:   return "unit";
+    case Kind::World:  return "world";
+    case Kind::Pack:   return "pack";
+    case Kind::I1:     return "i1";
+    case Kind::I8:     return "i8";
+    case Kind::I32:    return "i32";
+    case Kind::I64:    return "i64";
+    case Kind::F32:    return "f32";
+    case Kind::F64:    return "f64";
+    case Kind::Func:   return "function";
+    case Kind::Tensor: return "tensor";
+    }
+    return "<invalid>";
+  }
 
   virtual ~Type() = default;
 
@@ -38,16 +57,16 @@ private:
 };
 
 #define SIMPLE_TYPES(X)                                                        \
-  X(AnyType, Kind::AnyType)                                                    \
-  X(UnitType, Kind::UnitType)                                                  \
-  X(WorldType, Kind::WorldType)                                                \
-  X(PackType, Kind::PackType)                                                  \
-  X(I1Type, Kind::I1Type)                                                      \
-  X(I8Type, Kind::I8Type)                                                      \
-  X(I32Type, Kind::I32Type)                                                    \
-  X(I64Type, Kind::I64Type)                                                    \
-  X(F32Type, Kind::F32Type)                                                    \
-  X(F64Type, Kind::F64Type)
+  X(AnyType, Kind::Any)                                                        \
+  X(UnitType, Kind::Unit)                                                      \
+  X(WorldType, Kind::World)                                                    \
+  X(PackType, Kind::Pack)                                                      \
+  X(I1Type, Kind::I1)                                                          \
+  X(I8Type, Kind::I8)                                                          \
+  X(I32Type, Kind::I32)                                                        \
+  X(I64Type, Kind::I64)                                                        \
+  X(F32Type, Kind::F32)                                                        \
+  X(F64Type, Kind::F64)
 
 #define DEF_SIMPLE_TYPE(C, e)                                                  \
   class C : public Type {                                                      \
@@ -61,11 +80,11 @@ SIMPLE_TYPES(DEF_SIMPLE_TYPE);
 class FuncType : public Type {
 public:
   FuncType(::std::vector<Ptr<Type>> argTypes, Ptr<Type> retType)
-      : Type(Kind::FuncType), argTypes(::std::move(argTypes)),
+      : Type(Kind::Func), argTypes(::std::move(argTypes)),
         retType(::std::move(retType)) {}
 
   static inline bool classof(const Type *t) {
-    return t->getKind() == Kind::FuncType;
+    return t->getKind() == Kind::Func;
   }
 
   inline const ::std::vector<Ptr<Type>> &getArgTypes() const {
@@ -81,11 +100,11 @@ private:
 class Tensor : public Type {
 public:
   Tensor(::std::vector<::std::int64_t> shape, Ptr<Type> fieldType)
-      : Type(Kind::TensorType), shape(::std::move(shape)),
+      : Type(Kind::Tensor), shape(::std::move(shape)),
         fieldType(::std::move(fieldType)) {};
 
   static inline bool classof(const Type *t) {
-    return t->getKind() == Kind::TensorType;
+    return t->getKind() == Kind::Tensor;
   }
 
   inline const ::std::vector<::std::int64_t> &getShape() const { return shape; }

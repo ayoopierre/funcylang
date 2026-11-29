@@ -41,14 +41,17 @@ public:
         ::mlir::ModuleOp::create(fileLoc);
     builder.setInsertionPointToEnd(module->getBody());
 
-    for (const std::unique_ptr<hir::FuncDefExpr> &f : program.funcs) {
+    for (const std::unique_ptr<hir::FuncDef> &f : program.funcs) {
       if (::mlir::failed(importFunc(*f))) return nullptr;
     }
+
+    return nullptr;
   }
 
 private:
-    ::mlir::LogicalResult importFunc(const hir::FuncDefExpr &func){
+    ::mlir::LogicalResult importFunc(const hir::FuncDef &func){
       ::llvm::SmallVector<::mlir::Type> argTypes(func.getArgs().size());
+      return ::llvm::failure();
     }
 
   ::mlir::MLIRContext &ctx;
