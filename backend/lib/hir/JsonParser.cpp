@@ -23,8 +23,11 @@ namespace funcy::hir {
 using E = Ptr<Expr>;
 using Es = std::vector<E>;
 using Str = std::string;
+using Ty = Ptr<Type>;
+using Tys = std::vector<Ty>;
 
 bool fromJSON(const json::Value &v, E &out, json::Path p);
+bool fromJSON(const json::Value &v, Ty &out, json::Path p);
 
 /* Used to give each element of Fs a field name of its own */
 template <typename> using Field = StringLiteral;
@@ -45,6 +48,48 @@ static Ptr<T> node(const json::Value &v, json::Path p, Field<Fs>... names) {
 
   return std::apply(
       [](Fs &...f) { return std::make_unique<T>(std::move(f)...); }, fields);
+}
+
+/* Same as node, but first reads the "type" field every expression has */
+template <typename T, typename... Fs>
+static Ptr<T> exprNode(const json::Value &v, json::Path p, Field<Fs>... names) {
+  return node<T, Ty, Fs...>(v, p, "type", names...);
+}
+
+bool fromJSON(const json::Value &v, Ty &out, json::Path p) {
+  const json::Object *o = v.getAsObject();
+  if (!o) {
+    p.report("expected type object");
+    return false;
+  }
+
+  std::optional<StringRef> name = o->getString("name");
+  if (!name) {
+    p.field("name").report("expected type name");
+    return false;
+  }
+
+  /* clang-format off */
+  StringRef n = *name;
+  if      (n == "any")      out = node<AnyType>(v, p);
+  else if (n == "unit")     out = node<UnitType>(v, p);
+  else if (n == "world")    out = node<WorldType>(v, p);
+  else if (n == "pack")     out = node<PackType>(v, p);
+  else if (n == "i1")       out = node<I1Type>(v, p);
+  else if (n == "i8")       out = node<I8Type>(v, p);
+  else if (n == "i32")      out = node<I32Type>(v, p);
+  else if (n == "i64")      out = node<I64Type>(v, p);
+  else if (n == "f32")      out = node<F32Type>(v, p);
+  else if (n == "f64")      out = node<F64Type>(v, p);
+  else if (n == "function") out = node<FuncType, Tys, Ty>(v, p, "args", "ret");
+  else if (n == "tensor")   out = node<Tensor, std::vector<std::int64_t>, Ty>(v, p, "shape", "datatype");
+  else {
+    p.field("name").report("unrecognised type name");
+    return false;
+  }
+  /* clang-format on */
+
+  return out != nullptr;
 }
 
 bool fromJSON(const json::Value &v, Usage &u, json::Path p) {
@@ -69,7 +114,8 @@ bool fromJSON(const json::Value &v, Usage &u, json::Path p) {
 
 bool fromJSON(const json::Value &v, Binding &b, json::Path p) {
   json::ObjectMapper m(v, p);
-  return m && m.map("loc", b.loc) && m.map("usage", b.usage);
+  return m && m.map("loc", b.loc) && m.map("usage", b.usage) &&
+         m.map("type", b.type);
 }
 
 bool fromJSON(const json::Value &v, MatchExpr::Alt &a, json::Path p) {
@@ -91,6 +137,18 @@ static Ptr<CharExpr> parseChar(const json::Value &v, json::Path p) {
   return std::make_unique<CharExpr>(val[0]);
 }
 
+/* Error takes the type of its context, unless the frontend gives one */
+static Ptr<ErrorExpr> parseError(const json::Value &v, json::Path p) {
+  json::ObjectMapper m(v, p);
+  Ty type;
+  if (!m || !m.mapOptional("type", type))
+    return nullptr;
+
+  if (!type)
+    type = std::make_unique<AnyType>();
+  return std::make_unique<ErrorExpr>(std::move(type));
+}
+
 bool fromJSON(const json::Value &v, E &out, json::Path p) {
   const json::Object *o = v.getAsObject();
   if (!o) {
@@ -106,22 +164,22 @@ bool fromJSON(const json::Value &v, E &out, json::Path p) {
 
   /* clang-format off */
   StringRef k = *expr;
-  if      (k == "func")  out = node<FuncRefExpr, Str>(v, p, "name");
-  else if (k == "caf")   out = node<CafRefExpr, Str>(v, p, "name");
-  else if (k == "blt")   out = node<BltRefExpr, Str>(v, p, "name");
-  else if (k == "loc")   out = node<LocRefExpr, LocId>(v, p, "loc");
-  else if (k == "app")   out = node<AppExpr, E, Es>(v, p, "func", "args");
-  else if (k == "let")   out = node<LetExpr, Binding, E, E>(v, p, "loc", "bind", "body");
-  else if (k == "if")    out = node<IfExpr, E, E, E>(v, p, "cond", "then", "else");
-  else if (k == "match") out = node<MatchExpr, E, std::vector<MatchExpr::Alt>>(v, p, "scrutinee", "alts");
-  else if (k == "pack")  out = node<PackExpr, Str, std::uint64_t>(v, p, "tag", "arity");
+  if      (k == "func")  out = exprNode<FuncRefExpr, Str>(v, p, "name");
+  else if (k == "caf")   out = exprNode<CafRefExpr, Str>(v, p, "name");
+  else if (k == "blt")   out = exprNode<BltRefExpr, Str>(v, p, "name");
+  else if (k == "loc")   out = exprNode<LocRefExpr, LocId>(v, p, "loc");
+  else if (k == "app")   out = exprNode<AppExpr, E, Es>(v, p, "func", "args");
+  else if (k == "let")   out = exprNode<LetExpr, Binding, E, E>(v, p, "loc", "bind", "body");
+  else if (k == "if")    out = exprNode<IfExpr, E, E, E>(v, p, "cond", "then", "else");
+  else if (k == "match") out = exprNode<MatchExpr, E, std::vector<MatchExpr::Alt>>(v, p, "scrutinee", "alts");
+  else if (k == "pack")  out = exprNode<PackExpr, std::uint64_t, std::uint64_t>(v, p, "tag", "arity");
   else if (k == "int")   out = node<IntExpr, int>(v, p, "val");
   else if (k == "char")  out = parseChar(v, p);
   else if (k == "true")  out = node<TrueExpr>(v, p);
   else if (k == "false") out = node<FalseExpr>(v, p);
   else if (k == "unit")  out = node<UnitExpr>(v, p);
   else if (k == "world") out = node<WorldExpr>(v, p);
-  else if (k == "error") out = node<ErrorExpr>(v, p);
+  else if (k == "error") out = parseError(v, p);
   else {
     p.field("expr").report("unrecognised expression kind");
     return false;
@@ -131,14 +189,14 @@ bool fromJSON(const json::Value &v, E &out, json::Path p) {
   return out != nullptr;
 }
 
-bool fromJSON(const json::Value &v, Ptr<FuncDefExpr> &out, json::Path p) {
-  out = node<FuncDefExpr, Str, std::vector<Binding>, E>(v, p, "name", "args",
-                                                        "body");
+bool fromJSON(const json::Value &v, Ptr<FuncDef> &out, json::Path p) {
+  out = node<FuncDef, Str, std::vector<Binding>, Ty, E>(v, p, "name", "args",
+                                                        "ret", "body");
   return out != nullptr;
 }
 
-bool fromJSON(const json::Value &v, Ptr<CafDefExpr> &out, json::Path p) {
-  out = node<CafDefExpr, Str, E>(v, p, "name", "body");
+bool fromJSON(const json::Value &v, Ptr<CafDef> &out, json::Path p) {
+  out = node<CafDef, Str, Ty, E>(v, p, "name", "type", "body");
   return out != nullptr;
 }
 
@@ -154,9 +212,9 @@ bool fromJSON(const json::Value &v, Program &program, json::Path p) {
     return false;
   }
 
-  for (const Ptr<FuncDefExpr> &func : program.funcs)
+  for (const Ptr<FuncDef> &func : program.funcs)
     program.funcByName[func->getName()] = func.get();
-  for (const Ptr<CafDefExpr> &caf : program.cafs)
+  for (const Ptr<CafDef> &caf : program.cafs)
     program.cafByName[caf->getName()] = caf.get();
 
   return true;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <funcy/utils.hpp>
 #include <vector>
 
@@ -27,6 +28,8 @@ public:
 
   inline Kind getKind() const { return kind; };
 
+  virtual ~Type() = default;
+
 protected:
   Type(Kind kind) : kind(kind) {};
 
@@ -47,7 +50,7 @@ private:
   X(F64Type, Kind::F64Type)
 
 #define DEF_SIMPLE_TYPE(C, e)                                                  \
-  class C : Type {                                                             \
+  class C : public Type {                                                      \
   public:                                                                      \
     C() : Type(e) {}                                                           \
     static inline bool classof(const Type *t) { return t->getKind() == e; }    \
@@ -55,33 +58,41 @@ private:
 
 SIMPLE_TYPES(DEF_SIMPLE_TYPE);
 
-class FuncType : Type {
+class FuncType : public Type {
 public:
-  FuncType(::std::vector<Type> argTypes, Type retType)
+  FuncType(::std::vector<Ptr<Type>> argTypes, Ptr<Type> retType)
       : Type(Kind::FuncType), argTypes(::std::move(argTypes)),
-        retType(retType) {}
+        retType(::std::move(retType)) {}
 
   static inline bool classof(const Type *t) {
     return t->getKind() == Kind::FuncType;
   }
 
+  inline const ::std::vector<Ptr<Type>> &getArgTypes() const {
+    return argTypes;
+  }
+  inline const Type &getRetType() const { return *retType; }
+
 private:
-  ::std::vector<Type> argTypes;
-  Type retType;
+  ::std::vector<Ptr<Type>> argTypes;
+  Ptr<Type> retType;
 };
 
-class Tensor : Type {
+class Tensor : public Type {
 public:
-  Tensor(::std::vector<size_t> shape, Type fieldType)
+  Tensor(::std::vector<::std::int64_t> shape, Ptr<Type> fieldType)
       : Type(Kind::TensorType), shape(::std::move(shape)),
-        fieldType(fieldType) {};
+        fieldType(::std::move(fieldType)) {};
 
   static inline bool classof(const Type *t) {
     return t->getKind() == Kind::TensorType;
   }
 
+  inline const ::std::vector<::std::int64_t> &getShape() const { return shape; }
+  inline const Type &getFieldType() const { return *fieldType; }
+
 private:
-  std::vector<size_t> shape;
-  Type fieldType;
+  ::std::vector<::std::int64_t> shape;
+  Ptr<Type> fieldType;
 };
 } // namespace funcy::hir
