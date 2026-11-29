@@ -90,7 +90,7 @@ Expressions form the bodies of functions and CAFs and might be also nested insid
 	...
 }
 ```
-**Every expression carries a mandatory `"type"` field: the type of the value it evaluates to.** Each expression becomes one or more MLIR ops, and the type of the resulting value is read directly from this field. Some annotations are redundant (eg. a *loc* has the same type as its binding). They are kept on purpose so that the translation of a node never needs to look anything up.
+**Every expression carries a `"type"` field: the type of the value it evaluates to.** The only exceptions are literals (*int*, *char*, *true*, *false*, *unit*, *world*), which have a single possible type and so carry no `"type"` field, and *error*, whose `"type"` is optional. Each expression becomes one or more MLIR ops, and the type of the resulting value is read directly from this field. Some annotations are redundant (eg. a *loc* has the same type as its binding). They are kept on purpose so that the translation of a node never needs to look anything up.
 ## *func*
 A reference to a global function with the given name.
 
@@ -169,7 +169,7 @@ Calculates the value of the expression "bind" and binds it to the local binding 
 }
 ```
 ## *if*
-**Typing:** `cond.type` is `i1`, and `type`, `then.type` and `else.type` are all equal. **Lowering:** `scf.if`.
+**Typing:** `cond.type` is `i1`. `type` is the type of the whole expression and is authoritative (see *Branch types*). **Lowering:** `scf.if` with result type `type`.
 ```json
 {
 	"expr": "if",
@@ -182,7 +182,7 @@ Calculates the value of the expression "bind" and binds it to the local binding 
 ## *match*
 Evaluates the expression "scrutinee" which must return a *pack* value. It then checks the tag against the list of "alts" and unpacks the values previously packed and binds them to the local variables in "binds". The number of unpacked values and binds must be the same. It then evaluates the expression "body" in which the bound values might appear as *loc* expressions.
 
-**Typing:** `scrutinee.type` is `pack`, and `type` is equal to every `alts[i].body.type`. The types of `binds` give the types (and so the layout) of the unpacked fields. **Lowering:** a switch on the runtime tag, then each alternative unpacks its fields using its `binds` types.
+**Typing:** `scrutinee.type` is `pack`. `type` is the type of the whole expression and is authoritative (see *Branch types*). The types of `binds` give the types (and so the layout) of the unpacked fields. **Lowering:** a switch on the runtime tag, then each alternative unpacks its fields using its `binds` types.
 ```json
 {
 	"expr": "match",
@@ -198,6 +198,14 @@ Evaluates the expression "scrutinee" which must return a *pack* value. It then c
 	]
 }
 ```
+## Branch types
+The branches of an *if* (`then`, `else`) and of a *match* (`alts[i].body`) may have types that differ from each other. The type of the *if* / *match* node itself is the result type, and each branch is brought to it while lowering:
+- equal to `type`: used as it is.
+- *error* without a type (or with type `any`): lowered as `funcy.error` with result type `type`. This is the common case, eg. `if c then 1 else error`.
+- `pack` with a different static tag hint (eg. `{ "name": "pack", "tag": 0 }` and `{ "name": "pack", "tag": 1 }`): the hint is dropped, the result is a plain `pack`.
+- `any`: converted with `funcy.cast` to `type`.
+
+Any other mismatch means the frontend emitted an ill-typed program.
 ## *pack*
 Can only appear as the left side of an *app* expression with the number of arguments matching its "arity" or on its own if "arity" is 0. When applied to **k** values, constructs a new value containing the tag **t** and all the values it's been applied to.
 
@@ -211,86 +219,79 @@ Can only appear as the left side of an *app* expression with the number of argum
 }
 ```
 ## *int*
-Literal expression, returns an integer value. The width comes from `type`, so "val" is just a JSON number.
+Literal expression, returns an integer value.
 
-**Typing:** `i32` or `i64`. **Lowering:** `funcy.const_i32` / `funcy.const_i64`.
+**Typing:** always `i32` (no `"type"` field). **Lowering:** `funcy.const_i32`.
 ```json
 {
 	"expr": "int",
-	"type": { "name": "i32" },
 	"val": n
 }
 ```
 ## *char*
 Literal expression, returns a character value.
 
-**Typing:** `i8`. **Lowering:** `funcy.const_i8`.
+**Typing:** always `i8` (no `"type"` field). **Lowering:** `funcy.const_i8`.
 ```json
 {
 	"expr": "char",
-	"type": { "name": "i8" },
 	"val": "x"
 }
 ```
 ## *true*
 Literal expression, returns the boolean value "true".
 
-**Typing:** `i1`. **Lowering:** `funcy.const_bool`.
+**Typing:** always `i1` (no `"type"` field). **Lowering:** `funcy.const_bool`.
 ```json
 {
-	"expr": "true",
-	"type": { "name": "i1" }
+	"expr": "true"
 }
 ```
 ## *false*
 Literal expression, returns the boolean value "false".
 
-**Typing:** `i1`. **Lowering:** `funcy.const_bool`.
+**Typing:** always `i1` (no `"type"` field). **Lowering:** `funcy.const_bool`.
 ```json
 {
-	"expr": "false",
-	"type": { "name": "i1" }
+	"expr": "false"
 }
 ```
 ## *unit*
 Literal expression, returns the unit value.
 
-**Typing:** `unit`. **Lowering:** `funcy.unit`.
+**Typing:** always `unit` (no `"type"` field). **Lowering:** `funcy.unit`.
 ```json
 {
-	"expr": "unit",
-	"type": { "name": "unit" }
+	"expr": "unit"
 }
 ```
 ## *world*
 Literal expression, returns the value "world". Normally only appears once in the function `_lang_start` applied to the CAF `main`. (a world value will never be read in a correct program so it might as well be implemented as a null pointer)
 
-**Typing:** `world`. **Lowering:** `funcy.world`.
+**Typing:** always `world` (no `"type"` field). **Lowering:** `funcy.world`.
 ```json
 {
-	"expr": "world",
-	"type": { "name": "world" }
+	"expr": "world"
 }
 ```
 ## *error*
 Ends the execution of the program (with a failure exit code) when evaluated.
 
-**Typing:** whatever concrete type the surrounding context expects (eg. the type of the other branch of an *if*). **Lowering:** `funcy.error` with that result type.
+**Typing:** optional. Without a `"type"` field it is `any`, meaning it takes the type its context expects (eg. the type of the *if* it is a branch of, see *Branch types*). **Lowering:** `funcy.error` with that result type.
 ```json
 {
-	"expr": "error",
-	"type": {...}
+	"expr": "error"
 }
 ```
 # Typing invariants
 The frontend guarantees the following. The backend does not check them again:
-- Every expression has a `"type"`. A fully typed program contains no `any`.
+- Every expression except literals and *error* has a `"type"`. Apart from untyped *error*, a fully typed program contains no `any`.
 - Function: `body.type == ret`. CAF: `body.type == type`.
 - *loc*: `type` is the type of its binding. *func* / *caf*: `type` is the signature / declared type of the referenced symbol.
 - *app*: as given in the *app* section. There is no oversaturation. *blt* and *pack* are always saturated.
 - *let*: `loc.type == bind.type` and `type == body.type`.
-- *if*: `cond.type` is `i1` and `type == then.type == else.type`.
-- *match*: `scrutinee.type` is `pack` and `type == alts[i].body.type` for every alternative.
+- *if*: `cond.type` is `i1`, and every branch can be brought to `type` (see *Branch types*).
+- *match*: `scrutinee.type` is `pack`, and every alternative can be brought to `type` (see *Branch types*).
 - For a given tag, the field types used when packing match the `binds` types used when unpacking.
 # Examples
 ## Adding two integers
@@ -328,7 +329,7 @@ A function that adds two integers using the compiler builtin `intadd`.
 }
 ```
 ## Partial application and packed values
-Here `inc = add 1` is a function-typed CAF built by partial application, so it lowers to `funcy.closure_create`. `singleton x = Cons x Nil` packs a list cell (tag 0 is `Nil` with no fields, and tag 1 is `Cons` with fields `i32` and `pack`). `head xs` unpacks it again, using its `binds` for the field types. The `add` function from the previous example is omitted.
+Here `inc = add 1` is a function-typed CAF built by partial application, so it lowers to `funcy.closure_create`. `singleton x = Cons x Nil` packs a list cell (tag 0 is `Nil` with no fields, and tag 1 is `Cons` with fields `i32` and `pack`). `head xs` unpacks it again, using its `binds` for the field types. Its `Nil` branch is an untyped *error*, which takes the `i32` type of the *match*. The `add` function from the previous example is omitted.
 ```json
 {
     "funcs": [
@@ -367,7 +368,7 @@ Here `inc = add 1` is a function-typed CAF built by partial application, so it l
                     {
                         "tag": 0,
                         "binds": [],
-                        "body": { "expr": "error", "type": { "name": "i32" } }
+                        "body": { "expr": "error" }
                     },
                     {
                         "tag": 1,
@@ -406,12 +407,13 @@ Here `inc = add 1` is a function-typed CAF built by partial application, so it l
                     "name": "add"
                 },
                 "args": [
-                    { "expr": "int", "type": { "name": "i32" }, "val": 1 }
+                    { "expr": "int", "val": 1 }
                 ]
             }
         }
     ]
 }
 ```
+More complete programs are in `backend/examples/hir`.
 # Future additions
 Expressions (and possibly DAG subexpressions) concerning tensors will be added later after discussions.

@@ -1,0 +1,196 @@
+{
+    "funcs": [
+        {
+            "name": "safeDiv",
+            "args": [
+                { "loc": 0, "usage": "?", "type": { "name": "i32" } },
+                { "loc": 1, "usage": "S", "type": { "name": "i32" } }
+            ],
+            "ret": { "name": "i32" },
+            "body": {
+                "expr": "if",
+                "type": { "name": "i32" },
+                "cond": {
+                    "expr": "app",
+                    "type": { "name": "i1" },
+                    "func": {
+                        "expr": "blt",
+                        "type": {
+                            "name": "function",
+                            "args": [{ "name": "i32" }, { "name": "i32" }],
+                            "ret": { "name": "i1" }
+                        },
+                        "name": "inteq"
+                    },
+                    "args": [
+                        { "expr": "loc", "type": { "name": "i32" }, "loc": 1 },
+                        { "expr": "int", "val": 0 }
+                    ]
+                },
+                "then": { "expr": "error" },
+                "else": {
+                    "expr": "app",
+                    "type": { "name": "i32" },
+                    "func": {
+                        "expr": "blt",
+                        "type": {
+                            "name": "function",
+                            "args": [{ "name": "i32" }, { "name": "i32" }],
+                            "ret": { "name": "i32" }
+                        },
+                        "name": "intdiv"
+                    },
+                    "args": [
+                        { "expr": "loc", "type": { "name": "i32" }, "loc": 0 },
+                        { "expr": "loc", "type": { "name": "i32" }, "loc": 1 }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "assertZero",
+            "args": [{ "loc": 2, "usage": "1", "type": { "name": "i32" } }],
+            "ret": { "name": "unit" },
+            "body": {
+                "expr": "if",
+                "type": { "name": "unit" },
+                "cond": {
+                    "expr": "app",
+                    "type": { "name": "i1" },
+                    "func": {
+                        "expr": "blt",
+                        "type": {
+                            "name": "function",
+                            "args": [{ "name": "i32" }, { "name": "i32" }],
+                            "ret": { "name": "i1" }
+                        },
+                        "name": "inteq"
+                    },
+                    "args": [
+                        { "expr": "loc", "type": { "name": "i32" }, "loc": 2 },
+                        { "expr": "int", "val": 0 }
+                    ]
+                },
+                "then": { "expr": "unit" },
+                "else": { "expr": "error" }
+            }
+        },
+        {
+            "name": "isZeroChar",
+            "args": [{ "loc": 3, "usage": "1", "type": { "name": "i8" } }],
+            "ret": { "name": "i1" },
+            "body": {
+                "expr": "app",
+                "type": { "name": "i1" },
+                "func": {
+                    "expr": "blt",
+                    "type": {
+                        "name": "function",
+                        "args": [{ "name": "i8" }, { "name": "i8" }],
+                        "ret": { "name": "i1" }
+                    },
+                    "name": "chareq"
+                },
+                "args": [
+                    { "expr": "loc", "type": { "name": "i8" }, "loc": 3 },
+                    { "expr": "char", "val": "0" }
+                ]
+            }
+        },
+        {
+            "name": "mainImpl",
+            "args": [{ "loc": 4, "usage": "1", "type": { "name": "world" } }],
+            "ret": { "name": "world" },
+            "body": {
+                "expr": "if",
+                "type": { "name": "world" },
+                "cond": {
+                    "expr": "app",
+                    "type": { "name": "i1" },
+                    "func": {
+                        "expr": "func",
+                        "type": {
+                            "name": "function",
+                            "args": [{ "name": "i8" }],
+                            "ret": { "name": "i1" }
+                        },
+                        "name": "isZeroChar"
+                    },
+                    "args": [{ "expr": "char", "val": "0" }]
+                },
+                "then": {
+                    "expr": "app",
+                    "type": { "name": "world" },
+                    "func": {
+                        "expr": "blt",
+                        "type": {
+                            "name": "function",
+                            "args": [{ "name": "world" }, { "name": "i8" }],
+                            "ret": { "name": "world" }
+                        },
+                        "name": "putchar"
+                    },
+                    "args": [
+                        { "expr": "loc", "type": { "name": "world" }, "loc": 4 },
+                        { "expr": "char", "val": "1" }
+                    ]
+                },
+                "else": {
+                    "expr": "app",
+                    "type": { "name": "world" },
+                    "func": {
+                        "expr": "blt",
+                        "type": {
+                            "name": "function",
+                            "args": [{ "name": "world" }, { "name": "i8" }],
+                            "ret": { "name": "world" }
+                        },
+                        "name": "putchar"
+                    },
+                    "args": [
+                        { "expr": "loc", "type": { "name": "world" }, "loc": 4 },
+                        { "expr": "char", "val": "0" }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "_lang_start",
+            "args": [],
+            "ret": { "name": "world" },
+            "body": {
+                "expr": "app",
+                "type": { "name": "world" },
+                "func": {
+                    "expr": "caf",
+                    "type": {
+                        "name": "function",
+                        "args": [{ "name": "world" }],
+                        "ret": { "name": "world" }
+                    },
+                    "name": "main"
+                },
+                "args": [{ "expr": "world" }]
+            }
+        }
+    ],
+    "cafs": [
+        {
+            "name": "main",
+            "type": {
+                "name": "function",
+                "args": [{ "name": "world" }],
+                "ret": { "name": "world" }
+            },
+            "body": {
+                "expr": "func",
+                "type": {
+                    "name": "function",
+                    "args": [{ "name": "world" }],
+                    "ret": { "name": "world" }
+                },
+                "name": "mainImpl"
+            }
+        }
+    ]
+}
