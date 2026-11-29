@@ -1,0 +1,189 @@
+{
+    "funcs": [
+        {
+            "name": "singleton",
+            "args": [{ "loc": 0, "usage": "1", "type": { "name": "i32" } }],
+            "ret": { "name": "pack" },
+            "body": {
+                "expr": "app",
+                "type": { "name": "pack" },
+                "func": {
+                    "expr": "pack",
+                    "type": {
+                        "name": "function",
+                        "args": [{ "name": "i32" }, { "name": "pack" }],
+                        "ret": { "name": "pack" }
+                    },
+                    "tag": 1,
+                    "arity": 2
+                },
+                "args": [
+                    { "expr": "loc", "type": { "name": "i32" }, "loc": 0 },
+                    { "expr": "pack", "type": { "name": "pack" }, "tag": 0, "arity": 0 }
+                ]
+            }
+        },
+        {
+            "name": "sum",
+            "args": [{ "loc": 1, "usage": "1", "type": { "name": "pack" } }],
+            "ret": { "name": "i32" },
+            "body": {
+                "expr": "match",
+                "type": { "name": "i32" },
+                "scrutinee": { "expr": "loc", "type": { "name": "pack" }, "loc": 1 },
+                "alts": [
+                    { "tag": 0, "binds": [], "body": { "expr": "int", "val": 0 } },
+                    {
+                        "tag": 1,
+                        "binds": [
+                            { "loc": 2, "usage": "1", "type": { "name": "i32" } },
+                            { "loc": 3, "usage": "1", "type": { "name": "pack" } }
+                        ],
+                        "body": {
+                            "expr": "app",
+                            "type": { "name": "i32" },
+                            "func": {
+                                "expr": "blt",
+                                "type": {
+                                    "name": "function",
+                                    "args": [{ "name": "i32" }, { "name": "i32" }],
+                                    "ret": { "name": "i32" }
+                                },
+                                "name": "intadd"
+                            },
+                            "args": [
+                                { "expr": "loc", "type": { "name": "i32" }, "loc": 2 },
+                                {
+                                    "expr": "app",
+                                    "type": { "name": "i32" },
+                                    "func": {
+                                        "expr": "func",
+                                        "type": {
+                                            "name": "function",
+                                            "args": [{ "name": "pack" }],
+                                            "ret": { "name": "i32" }
+                                        },
+                                        "name": "sum"
+                                    },
+                                    "args": [
+                                        {
+                                            "expr": "loc",
+                                            "type": { "name": "pack" },
+                                            "loc": 3
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "name": "head",
+            "args": [{ "loc": 4, "usage": "1", "type": { "name": "pack" } }],
+            "ret": { "name": "i32" },
+            "body": {
+                "expr": "match",
+                "type": { "name": "i32" },
+                "scrutinee": { "expr": "loc", "type": { "name": "pack" }, "loc": 4 },
+                "alts": [
+                    { "tag": 0, "binds": [], "body": { "expr": "error" } },
+                    {
+                        "tag": 1,
+                        "binds": [
+                            { "loc": 5, "usage": "1", "type": { "name": "i32" } },
+                            { "loc": 6, "usage": "0", "type": { "name": "pack" } }
+                        ],
+                        "body": { "expr": "loc", "type": { "name": "i32" }, "loc": 5 }
+                    }
+                ]
+            }
+        },
+        {
+            "name": "isEmpty",
+            "args": [{ "loc": 7, "usage": "1", "type": { "name": "pack" } }],
+            "ret": { "name": "i1" },
+            "body": {
+                "expr": "match",
+                "type": { "name": "i1" },
+                "scrutinee": { "expr": "loc", "type": { "name": "pack" }, "loc": 7 },
+                "alts": [
+                    { "tag": 0, "binds": [], "body": { "expr": "true" } },
+                    {
+                        "tag": 1,
+                        "binds": [
+                            { "loc": 8, "usage": "0", "type": { "name": "i32" } },
+                            { "loc": 9, "usage": "0", "type": { "name": "pack" } }
+                        ],
+                        "body": { "expr": "false" }
+                    }
+                ]
+            }
+        }
+    ],
+    "cafs": [
+        {
+            "name": "nums",
+            "type": { "name": "pack" },
+            "body": {
+                "expr": "app",
+                "type": { "name": "pack" },
+                "func": {
+                    "expr": "pack",
+                    "type": {
+                        "name": "function",
+                        "args": [{ "name": "i32" }, { "name": "pack" }],
+                        "ret": { "name": "pack" }
+                    },
+                    "tag": 1,
+                    "arity": 2
+                },
+                "args": [
+                    { "expr": "int", "val": 1 },
+                    {
+                        "expr": "app",
+                        "type": { "name": "pack" },
+                        "func": {
+                            "expr": "pack",
+                            "type": {
+                                "name": "function",
+                                "args": [{ "name": "i32" }, { "name": "pack" }],
+                                "ret": { "name": "pack" }
+                            },
+                            "tag": 1,
+                            "arity": 2
+                        },
+                        "args": [
+                            { "expr": "int", "val": 2 },
+                            {
+                                "expr": "pack",
+                                "type": { "name": "pack" },
+                                "tag": 0,
+                                "arity": 0
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "name": "total",
+            "type": { "name": "i32" },
+            "body": {
+                "expr": "app",
+                "type": { "name": "i32" },
+                "func": {
+                    "expr": "func",
+                    "type": {
+                        "name": "function",
+                        "args": [{ "name": "pack" }],
+                        "ret": { "name": "i32" }
+                    },
+                    "name": "sum"
+                },
+                "args": [{ "expr": "caf", "type": { "name": "pack" }, "name": "nums" }]
+            }
+        }
+    ]
+}
