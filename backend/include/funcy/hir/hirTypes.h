@@ -10,7 +10,20 @@ namespace funcy::hir {
 */
 class Type {
 public:
-  enum class Kind { i1, i32, i64, f32, f64, func, tensor };
+  enum class Kind {
+    AnyType,
+    UnitType,
+    WorldType,
+    PackType,
+    I1Type,
+    I8Type,
+    I32Type,
+    I64Type,
+    F32Type,
+    F64Type,
+    FuncType,
+    TensorType
+  };
 
   inline Kind getKind() const { return kind; };
 
@@ -22,11 +35,16 @@ private:
 };
 
 #define SIMPLE_TYPES(X)                                                        \
-  X(I1, Kind::i1)                                                              \
-  X(I32, Kind::i32)                                                            \
-  X(I64, Kind::i64)                                                            \
-  X(F32, Kind::f32)                                                            \
-  X(F64, Kind::f64)
+  X(AnyType, Kind::AnyType)                                                    \
+  X(UnitType, Kind::UnitType)                                                  \
+  X(WorldType, Kind::WorldType)                                                \
+  X(PackType, Kind::PackType)                                                  \
+  X(I1Type, Kind::I1Type)                                                      \
+  X(I8Type, Kind::I8Type)                                                      \
+  X(I32Type, Kind::I32Type)                                                    \
+  X(I64Type, Kind::I64Type)                                                    \
+  X(F32Type, Kind::F32Type)                                                    \
+  X(F64Type, Kind::F64Type)
 
 #define DEF_SIMPLE_TYPE(C, e)                                                  \
   class C : Type {                                                             \
@@ -37,13 +55,14 @@ private:
 
 SIMPLE_TYPES(DEF_SIMPLE_TYPE);
 
-class Func : Type {
+class FuncType : Type {
 public:
-  Func(::std::vector<Type> argTypes, Type retType)
-      : Type(Kind::func), argTypes(::std::move(argTypes)), retType(retType) {}
+  FuncType(::std::vector<Type> argTypes, Type retType)
+      : Type(Kind::FuncType), argTypes(::std::move(argTypes)),
+        retType(retType) {}
 
   static inline bool classof(const Type *t) {
-    return t->getKind() == Kind::func;
+    return t->getKind() == Kind::FuncType;
   }
 
 private:
@@ -54,7 +73,12 @@ private:
 class Tensor : Type {
 public:
   Tensor(::std::vector<size_t> shape, Type fieldType)
-      : Type(Kind::tensor), shape(::std::move(shape)), fieldType(fieldType) {};
+      : Type(Kind::TensorType), shape(::std::move(shape)),
+        fieldType(fieldType) {};
+
+  static inline bool classof(const Type *t) {
+    return t->getKind() == Kind::TensorType;
+  }
 
 private:
   std::vector<size_t> shape;
