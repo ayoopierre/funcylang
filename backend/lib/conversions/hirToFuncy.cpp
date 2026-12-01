@@ -42,17 +42,84 @@ public:
     builder.setInsertionPointToEnd(module->getBody());
 
     for (const std::unique_ptr<hir::FuncDef> &f : program.funcs) {
-      if (::mlir::failed(importFunc(*f))) return nullptr;
+      if (::mlir::failed(importFunc(*f)))
+        return nullptr;
     }
 
     return nullptr;
   }
 
+/*
+  Declare visitors for all possible expressions. The only
+  diffrence to the hir::HirDumper visitor is that we return
+  SSA ::mlir::Value upwards from all expressions. Those have
+  to be used to form appropriate MLIR operations.
+*/
+#define HIR_EXPR(K, C)                                                         \
+  ::llvm::FailureOr<::mlir::Value> visit_impl(const hir::C &e);
+#include <funcy/hir/hirExprs.h>
+
 private:
-    ::mlir::LogicalResult importFunc(const hir::FuncDef &func){
-      ::llvm::SmallVector<::mlir::Type> argTypes(func.getArgs().size());
-      return ::llvm::failure();
+  ::mlir::Type fromHirType(const hir::Type &type) {
+    switch (type.getKind()) {
+    case hir::Type::Kind::I1:
+      return builder.getI1Type();
+    case hir::Type::Kind::I8:
+      return builder.getI8Type();
+    case hir::Type::Kind::I32:
+      return builder.getI32Type();
+    case hir::Type::Kind::I64:
+      return builder.getI64Type();
+    case hir::Type::Kind::F32:
+      return builder.getF32Type();
+    case hir::Type::Kind::F64:
+      return builder.getF64Type();
+    case hir::Type::Kind::Any:
+      return funcyd::AnyType::get(&ctx);
+    case hir::Type::Kind::Unit:
+      return funcyd::UnitType::get(&ctx);
+    case hir::Type::Kind::World:
+      return funcyd::WorldType::get(&ctx);
+    case hir::Type::Kind::Pack:
+      llvm_unreachable("pack type not implemented");
+    case hir::Type::Kind::Func: {
+      const hir::FuncType &funcType = static_cast<const hir::FuncType &>(type);
+      return builder.getFunctionType(
+          ::llvm::map_to_vector(
+              funcType.getArgTypes(),
+              [this](const Ptr<hir::Type> &t) { return fromHirType(*t); }),
+          fromHirType(funcType.getRetType()));
     }
+    case hir::Type::Kind::Tensor: {
+      const hir::Tensor &tensorType = static_cast<const hir::Tensor &>(type);
+      return ::mlir::RankedTensorType::get(
+          tensorType.getShape(), fromHirType(tensorType.getFieldType()));
+    }
+    }
+
+    llvm_unreachable("Unknown HIR type");
+  }
+
+  ::mlir::LogicalResult importFunc(const hir::FuncDef &func) {
+    const auto &args = func.getArgs();
+    const auto &ret = func.getRetType();
+    const auto &name = func.getName();
+
+    ::mlir::Type mlirRet = fromHirType(ret);
+    ::llvm::SmallVector<::mlir::Type> mlirArgs(args.size());
+
+    for (const auto &arg : args)
+      mlirArgs.push_back(fromHirType(*arg.type));
+
+    auto functionOp = ::mlir::func::FuncOp::create(
+        builder.getUnknownLoc(), name,
+        ::mlir::FunctionType::get(&ctx, mlirArgs, mlirRet));
+
+    ::mlir::Block *functionBody = functionOp.addEntryBlock();
+
+    builder.setInsertionPointToStart(functionBody);
+      /* Figue out how we pass local bindings to lower the body */
+  }
 
   ::mlir::MLIRContext &ctx;
   ::mlir::OpBuilder builder;
