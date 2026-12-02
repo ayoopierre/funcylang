@@ -129,12 +129,18 @@ private:
       if (!llvm::succeeded(ret)) {
         return ::mlir::emitError(builder.getUnknownLoc());
       }
+
+      /* We have expression assosiated ::mlir::Value - emit builtin return */
+      auto returnOp =
+          ::mlir::func::ReturnOp::create(builder, builder.getUnknownLoc());
+
+      // returnOp->setOperands( { *ret });
     }
 
     return ::mlir::LogicalResult::success();
   }
 
-  ::mlir::LogicalResult importCaf(const hir::CafDef *caf){
+  ::mlir::LogicalResult importCaf(const hir::CafDef *caf) {
     /*
       For CAFs to work we need to define ABI. From MLIR perspective
       this should be a thunk - refrence to in memory object representation,
@@ -156,8 +162,15 @@ private:
 };
 
 #define HIR_EXPR(K, C)                                                         \
-  ::llvm::FailureOr<::mlir::Value> HirImporter::visit_impl(const hir::C &e) {  \
+  ::llvm::FailureOr<::mlir::Value> HirImporter::visit_impl(const hir::C &c) {  \
     llvm_unreachable(#C " not implemented");                                   \
   }
 #include <funcy/hir/hirExprs.h>
+
+// ::llvm::FailureOr<::mlir::Value>
+// visit_impl(const hir::FuncRefExpr &funcRefExpr) {
+//   llvm_unreachable("not implemented");
+// }
+
+// ::llvm::FailureOr<::mlir::Value> visit_impl(const hir::)
 } // namespace funcy
