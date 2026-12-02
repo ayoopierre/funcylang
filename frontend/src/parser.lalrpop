@@ -20,8 +20,11 @@ match {
     r"[A-Za-z][A-Za-z0-9_']*" => IDENT,
     r"`[A-Za-z][A-Za-z0-9_']*`" => INFIX,
     r"#[A-Za-z_]+" => BUILTIN,
-    r"[0-9]+" => INT,
-    r"[0-9]*\.[0-9]+" => FLOAT,
+    r"[0-9]+" => NUM,
+    r"[0-9]+(i32)" => INT32,
+    r"[0-9]+(i64)" => INT64,
+    r"[0-9]*\.[0-9]+(f32)?" => FLOAT32,
+    r"[0-9]*\.[0-9]+(f64)" => FLOAT64,
     r"'([^'\\]|\\[\\ntr'])'" => CHAR,
     r#""[^"]*""# => STRING,
     _
@@ -38,17 +41,61 @@ Bind: ast::Ident = {
 
 Blt: String = <blt: BUILTIN> => blt.into();
 
-Int: i32 = <l: @L> <s: INT> <r: @R> =>? {
-    i32::from_str(s).map_err(|_| ParseError::User { error: CompileError::Literal(loc(file, l, r), "int") })
-};
-
-Num: u32 = <l: @L> <s: INT> <r: @R> =>? {
+Num: u32 = <l: @L> <s: NUM> <r: @R> =>? {
     u32::from_str(s).map_err(|_| ParseError::User { error: CompileError::Literal(loc(file, l, r), "num") })
 };
 
-Float: f64 = <l: @L> <s: FLOAT> <r: @R> =>? {
-    f64::from_str(s).map_err(|_| ParseError::User { error: CompileError::Literal(loc(file, l, r), "float") })
-};
+Int32: i32 = {
+    <l: @L> <s: NUM> <r: @R> =>? {
+        let e = ParseError::User { error: CompileError::Literal(loc(file, l, r), "i32") };
+        i32::from_str(s).map_err(|_| e)
+    },
+    <l: @L> <s: INT32> <r: @R> =>? {
+        let e = ParseError::User { error: CompileError::Literal(loc(file, l, r), "i32") };
+        let s = if let Some(n) = s.strip_suffix("i32") {
+            n
+        } else {
+            s
+        };
+        i32::from_str(s).map_err(|_| e)
+    },
+}
+
+Int64: i64 = {
+    <l: @L> <s: INT64> <r: @R> =>? {
+        let e = ParseError::User { error: CompileError::Literal(loc(file, l, r), "i64") };
+        let s = if let Some(n) = s.strip_suffix("i64") {
+            n
+        } else {
+            s
+        };
+        i64::from_str(s).map_err(|_| e)
+    },
+}
+
+Float32: f32 = {
+    <l: @L> <s: FLOAT32> <r: @R> =>? {
+        let e = ParseError::User { error: CompileError::Literal(loc(file, l, r), "f32") };
+        let s = if let Some(n) = s.strip_suffix("f32") {
+            n
+        } else {
+            s
+        };
+        f32::from_str(s).map_err(|_| e)
+    },
+}
+
+Float64: f64 = {
+    <l: @L> <s: FLOAT64> <r: @R> =>? {
+        let e = ParseError::User { error: CompileError::Literal(loc(file, l, r), "f64") };
+        let s = if let Some(n) = s.strip_suffix("f64") {
+            n
+        } else {
+            s
+        };
+        f64::from_str(s).map_err(|_| e)
+    },
+}
 
 Operator: ast::Ident = {
     <l: @L> <name: OPERATOR> <r: @R> => ast::Ident { name: name.into(), loc: loc(file, l, r) },
@@ -207,8 +254,10 @@ ExprApp: Expr = {
 ExprAtom: Expr = {
     <blt: Blt> => Expr::Blt(blt),
     <x: Ident> => Expr::Var(x),
-    <i: Int> => Expr::Int(i),
-    <f: Float> => Expr::Float(f),
+    <i: Int32> => Expr::I32(i),
+    <i: Int64> => Expr::I64(i),
+    <f: Float32> => Expr::F32(f),
+    <f: Float64> => Expr::F64(f),
     <c: Char> => Expr::Char(c),
     "true" => Expr::True,
     "false" => Expr::False,
@@ -312,8 +361,10 @@ TypeAtom: ast::Type = {
     <l: @L> "(" "->" ")" <r: @R> => ast::Type(ast::BaseType::Fun, vec![], loc(file, l, r)),
     <l: @L> "(" <commas: ","+> ")" <r: @R> => ast::Type(ast::BaseType::Tuple(commas.len() + 1), vec![], loc(file, l, r)),
     <l: @L> "[" "]" <r: @R> => ast::Type(ast::BaseType::List, vec![], loc(file, l, r)),
-    <l: @L> "int" <r: @R> => ast::Type(ast::BaseType::Int, vec![], loc(file, l, r)),
-    <l: @L> "float" <r: @R> => ast::Type(ast::BaseType::Float, vec![], loc(file, l, r)),
+    <l: @L> "i32" <r: @R> => ast::Type(ast::BaseType::I32, vec![], loc(file, l, r)),
+    <l: @L> "i64" <r: @R> => ast::Type(ast::BaseType::I64, vec![], loc(file, l, r)),
+    <l: @L> "f32" <r: @R> => ast::Type(ast::BaseType::F32, vec![], loc(file, l, r)),
+    <l: @L> "f64" <r: @R> => ast::Type(ast::BaseType::F64, vec![], loc(file, l, r)),
     <l: @L> "char" <r: @R> => ast::Type(ast::BaseType::Char, vec![], loc(file, l, r)),
     <l: @L> "bool" <r: @R> => ast::Type(ast::BaseType::Bool, vec![], loc(file, l, r)),
     <l: @L> "(" ")" <r: @R> => ast::Type(ast::BaseType::Unit, vec![], loc(file, l, r)),
