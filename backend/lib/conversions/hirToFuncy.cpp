@@ -104,6 +104,7 @@ private:
     const auto &args = func.getArgs();
     const auto &ret = func.getRetType();
     const auto &name = func.getName();
+    const auto &body = func.getBody();
 
     ::mlir::Type mlirRet = fromHirType(ret);
     ::llvm::SmallVector<::mlir::Type> mlirArgs(args.size());
@@ -117,8 +118,33 @@ private:
 
     ::mlir::Block *functionBody = functionOp.addEntryBlock();
 
-    builder.setInsertionPointToStart(functionBody);
-      /* Figue out how we pass local bindings to lower the body */
+    /* Insertion guard will reset insertion point when exiting scope */
+    {
+      auto insertionGuard = ::mlir::OpBuilder::InsertionGuard(builder);
+      builder.setInsertionPointToStart(functionBody);
+
+      /* In our case function body is essentially single complex expression */
+      auto ret = visit(*body);
+
+      if (!llvm::succeeded(ret)) {
+        return ::mlir::emitError(builder.getUnknownLoc());
+      }
+    }
+
+    return ::mlir::LogicalResult::success();
+  }
+
+  ::mlir::LogicalResult importCaf(const hir::CafDef *caf){
+    /*
+      For CAFs to work we need to define ABI. From MLIR perspective
+      this should be a thunk - refrence to in memory object representation,
+      a accesor function, and calbulation function. Accessor should access
+      in singleton like manner - on first access firce calculation expression
+      and on successive calls should siply return cached value. This however
+      requires runtime support.
+    */
+    (void)caf;
+    llvm_unreachable("Caf materialization not done yet");
   }
 
   ::mlir::MLIRContext &ctx;
@@ -129,4 +155,9 @@ private:
       locs; // LocId -> SSA value currently bound to it
 };
 
+#define HIR_EXPR(K, C)                                                         \
+  ::llvm::FailureOr<::mlir::Value> HirImporter::visit_impl(const hir::C &e) {  \
+    llvm_unreachable(#C " not implemented");                                   \
+  }
+#include <funcy/hir/hirExprs.h>
 } // namespace funcy
