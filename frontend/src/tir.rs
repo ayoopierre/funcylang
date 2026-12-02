@@ -63,8 +63,10 @@ enum BaseType {
     Func,
     Tuple(usize),
     List,
-    Int,
-    Float,
+    I32,
+    I64,
+    F32,
+    F64,
     Char,
     Bool,
     Unit,
@@ -94,8 +96,10 @@ enum Expr {
     Lam(Vec<LclVar>, Box<Expr>),
     Tpl(Vec<Expr>),
 
-    Int(i32),
-    Float(f64),
+    I32(i32),
+    I64(i64),
+    F32(f32),
+    F64(f64),
     Char(char),
     Unit,
     Nil,
@@ -811,8 +815,10 @@ impl Context {
                 }
                 Ok(Expr::Tpl(newfields))
             }
-            ast::Expr::Int(i) => Ok(Expr::Int(*i)),
-            ast::Expr::Float(f) => Ok(Expr::Float(*f)),
+            ast::Expr::I32(i) => Ok(Expr::I32(*i)),
+            ast::Expr::I64(i) => Ok(Expr::I64(*i)),
+            ast::Expr::F32(f) => Ok(Expr::F32(*f)),
+            ast::Expr::F64(f) => Ok(Expr::F64(*f)),
             ast::Expr::Char(c) => Ok(Expr::Char(*c)),
             ast::Expr::Unit => Ok(Expr::Unit),
             ast::Expr::Nil => Ok(Expr::Nil),
@@ -952,10 +958,16 @@ impl Context {
             ast::BaseType::List => {
                 Ok(Kind::Arrow(Kind::Star.into(), Kind::Star.into()))
             }
-            ast::BaseType::Int => {
+            ast::BaseType::I32 => {
                 Ok(Kind::Star)
             }
-            ast::BaseType::Float => {
+            ast::BaseType::I64 => {
+                Ok(Kind::Star)
+            }
+            ast::BaseType::F32 => {
+                Ok(Kind::Star)
+            }
+            ast::BaseType::F64 => {
                 Ok(Kind::Star)
             }
             ast::BaseType::Char => {
@@ -1074,8 +1086,10 @@ impl Context {
                 let ttpl = Type { base: BaseType::Tuple(fields.len()), args: tfields };
                 Ok(ttpl)
             }
-            Expr::Int(_) => Ok(Type { base: BaseType::Int, args: vec![] }),
-            Expr::Float(_) => Ok(Type { base: BaseType::Float, args: vec![] }),
+            Expr::I32(_) => Ok(Type { base: BaseType::I32, args: vec![] }),
+            Expr::I64(_) => Ok(Type { base: BaseType::I64, args: vec![] }),
+            Expr::F32(_) => Ok(Type { base: BaseType::F32, args: vec![] }),
+            Expr::F64(_) => Ok(Type { base: BaseType::F64, args: vec![] }),
             Expr::Char(_) => Ok(Type { base: BaseType::Char, args: vec![] }),
             Expr::Unit => Ok(Type { base: BaseType::Unit, args: vec![] }),
             Expr::Nil => Ok(Type { base: BaseType::List, args: vec![self.next_type()] }),
@@ -1160,8 +1174,10 @@ impl Context {
             ast::BaseType::Fun => BaseType::Func,
             ast::BaseType::Tuple(n) => BaseType::Tuple(*n),
             ast::BaseType::List => BaseType::List,
-            ast::BaseType::Int => BaseType::Int,
-            ast::BaseType::Float => BaseType::Float,
+            ast::BaseType::I32 => BaseType::I32,
+            ast::BaseType::I64 => BaseType::I64,
+            ast::BaseType::F32 => BaseType::F32,
+            ast::BaseType::F64 => BaseType::F64,
             ast::BaseType::Char => BaseType::Char,
             ast::BaseType::Bool => BaseType::Bool,
             ast::BaseType::Unit => BaseType::Unit,
@@ -1657,8 +1673,10 @@ impl std::fmt::Display for Type {
                     write!(f, "[]")
                 }
             }
-            BaseType::Int => write!(f, "int"),
-            BaseType::Float => write!(f, "float"),
+            BaseType::I32 => write!(f, "i32"),
+            BaseType::I64 => write!(f, "i64"),
+            BaseType::F32 => write!(f, "f32"),
+            BaseType::F64 => write!(f, "f64"),
             BaseType::Char => write!(f, "char"),
             BaseType::Bool => write!(f, "bool"),
             BaseType::Unit => write!(f, "()"),
