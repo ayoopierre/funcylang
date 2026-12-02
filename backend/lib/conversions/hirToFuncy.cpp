@@ -131,8 +131,8 @@ private:
       }
 
       /* We have expression assosiated ::mlir::Value - emit builtin return */
-      auto returnOp =
-          ::mlir::func::ReturnOp::create(builder, builder.getUnknownLoc());
+      auto returnOp = ::mlir::func::ReturnOp::create(
+          builder, builder.getUnknownLoc(), {*ret});
 
       // returnOp->setOperands( { *ret });
     }
@@ -153,24 +153,123 @@ private:
     llvm_unreachable("Caf materialization not done yet");
   }
 
+  ::llvm::FailureOr<::mlir::Value>
+  handleFunctionApplication(const hir::FuncRefExpr &funcRefExpr,
+                            const std::vector<Ptr<hir::Expr>> &args);
+
   ::mlir::MLIRContext &ctx;
   ::mlir::OpBuilder builder;
   ::mlir::Location fileLoc;
   ::mlir::Type valueType; // !funcy.value, created once
-  ::llvm::DenseMap<hir::LocId, ::mlir::Value>
-      locs; // LocId -> SSA value currently bound to it
+  ::llvm::DenseMap<hir::LocId, ::mlir::Value> locsByLocId;
+  ::llvm::DenseMap<::llvm::StringRef, ::mlir::func::FuncOp> funcByName;
 };
 
-#define HIR_EXPR(K, C)                                                         \
-  ::llvm::FailureOr<::mlir::Value> HirImporter::visit_impl(const hir::C &c) {  \
-    llvm_unreachable(#C " not implemented");                                   \
+// #define HIR_EXPR(K, C) \
+//   ::llvm::FailureOr<::mlir::Value> HirImporter::visit_impl(const hir::C &c) {
+//   \
+//     llvm_unreachable(#C " not implemented"); \
+//   }
+// #include <funcy/hir/hirExprs.h>
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::FuncRefExpr &funcRefExpr) {
+  /*
+    The function call needs to refrence a function and operands.
+    Therefore we don't need to lower the function refrence itself.
+  */
+  (void)funcRefExpr;
+  llvm_unreachable("Function refrence node should not be refrence directly");
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::CafRefExpr &cafRefExpr) {
+  llvm_unreachable("not implemented");
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::BltRefExpr &bltRefExpr) {
+  llvm_unreachable("not implement");
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::LocRefExpr &locRefExpr) {
+  return locsByLocId[locRefExpr.getLocId()];
+}
+
+::llvm::FailureOr<::mlir::Value> HirImporter::handleFunctionApplication(
+    const hir::FuncRefExpr &funcRefExpr,
+    const std::vector<Ptr<hir::Expr>> &args) {
+  /*
+    Handle closure and function call paths
+  */
+  const auto &funcType =
+      static_cast<const hir::FuncType &>(funcRefExpr.getType());
+
+  if (args.size() != funcType.getArgTypes().size()) {
+    /* Handle creation of a closure object */
+    llvm_unreachable("Closure objects not implemented");
+  } else {
+    /* Handle saturated call */
+    ::mlir::func::CallOp::create(
+        builder, builder.getUnknownLoc(), funcRefExpr.getFuncName(),
+        {fromHirType(funcType.getRetType())},
+        ::llvm::map_to_vector(
+            args, [&](const Ptr<hir::Expr> &expr) { return *visit(*expr); }));
   }
-#include <funcy/hir/hirExprs.h>
 
-// ::llvm::FailureOr<::mlir::Value>
-// visit_impl(const hir::FuncRefExpr &funcRefExpr) {
-//   llvm_unreachable("not implemented");
-// }
+  llvm_unreachable("Like how?");
+}
 
-// ::llvm::FailureOr<::mlir::Value> visit_impl(const hir::)
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::AppExpr &appExpr) {
+  /*
+    Implementation may have couple paths. First based on:
+    1. Is this a starurated or partial application?
+    2. Do we apply a builtin or actual function?
+  */
+  const auto &funcRef = appExpr.getFunc();
+  switch (funcRef->getKind()) {
+  case hir::Expr::Kind::Func:
+    return handleFunctionApplication(
+        static_cast<const hir::FuncRefExpr &>(*funcRef), appExpr.getArgs());
+  case hir::Expr::Kind::Blt:
+    return ::llvm::LogicalResult::failure();
+  default:
+    break;
+  }
+
+  llvm_unreachable("Unexpected expression refrence as callee");
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::LetExpr &letExpr) {
+  llvm_unreachable("not implemneted");
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::IfExpr &ifExpr) {
+  llvm_unreachable("not implemented");
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::MatchExpr &matchExpr) {
+  llvm_unreachable("not implemented");
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::PackExpr &packExpr) {
+  llvm_unreachable("not implemented");
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::IntExpr &intExpr) {
+  llvm_unreachable("not implemented");
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::CharExpr &charExpr) {
+  llvm_unreachable("not implemented");
+}
+
 } // namespace funcy
