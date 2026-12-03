@@ -82,7 +82,8 @@ add_executable(funcy-opt tools/funcy-opt/funcy-opt.cpp)
 funcy_target_defaults(funcy-opt)
 target_link_libraries(funcy-opt PRIVATE
   funcy_dialect MLIROptLib MLIRTransforms
-  MLIRArithDialect MLIRFuncDialect MLIRSCFDialect)
+  MLIRArithDialect MLIRFuncDialect MLIRSCFDialect
+  MLIRTensorDialect MLIRLinalgDialect)
 
 # TESTs - run lit tests on TableGen
 add_custom_target(check-funcy

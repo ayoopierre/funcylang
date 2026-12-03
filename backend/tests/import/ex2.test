@@ -1,0 +1,21 @@
+// CAFs, partial application, closures passed as values, strict let.
+// RUN: funcy-import %examples/ex2.hir | FileCheck %s
+
+// CHECK-LABEL: func.func @twice
+// CHECK-SAME:    (%[[F:.*]]: !funcy.closure<(i32) -> i32> {{.*}}, %[[X:.*]]: i32
+// CHECK:         %[[Y:.*]] = funcy.closure_app %[[F]](%[[X]])
+// CHECK:         %[[Z:.*]] = funcy.closure_app %[[F]](%[[Y]])
+// CHECK:         return %[[Z]] : i32
+
+// CHECK-LABEL: funcy.caf @inc : !funcy.closure<(i32) -> i32>
+// CHECK:         %[[C1:.*]] = arith.constant 1 : i32
+// CHECK:         %[[P:.*]] = funcy.closure_create @add(%[[C1]]) : (i32) -> !funcy.closure<(i32) -> i32>
+// CHECK:         funcy.yield %[[P]]
+
+// CHECK-LABEL: funcy.caf @addTwo
+// CHECK:         %[[INC:.*]] = funcy.caf_ref @inc
+// CHECK:         funcy.closure_create @twice(%[[INC]])
+
+// CHECK-LABEL: funcy.caf @result : i32
+// CHECK:         %[[R:.*]] = func.call @twice({{.*}}) {funcy.usage = #funcy.usage<strict>}
+// CHECK:         func.call @add(%[[R]], %[[R]])

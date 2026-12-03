@@ -1,0 +1,24 @@
+// pack / match, untyped error in a match branch, bool literals.
+// RUN: funcy-import %examples/ex3.hir | FileCheck %s
+
+// CHECK-LABEL: func.func @singleton
+// CHECK:         %[[NIL:.*]] = funcy.pack 0() : () -> !funcy.pack
+// CHECK:         funcy.pack 1(%{{.*}}, %[[NIL]]) : (i32, !funcy.pack) -> !funcy.pack
+
+// CHECK-LABEL: func.func @sum
+// CHECK:         funcy.match %{{.*}} tags [0, 1] : i32 {
+// CHECK:           arith.constant 0 : i32
+// CHECK:         ^bb0(%[[H:.*]]: i32, %[[T:.*]]: !funcy.pack):
+// CHECK:           %[[S:.*]] = func.call @sum(%[[T]])
+// CHECK:           funcy.add %[[H]], %[[S]]
+
+// CHECK-LABEL: func.func @head
+// CHECK:           funcy.error : i32
+
+// CHECK-LABEL: func.func @isEmpty
+// CHECK:           arith.constant true
+// CHECK:           arith.constant false
+
+// CHECK-LABEL: funcy.caf @total : i32
+// CHECK:         %[[N:.*]] = funcy.caf_ref @nums : !funcy.pack
+// CHECK:         func.call @sum(%[[N]])

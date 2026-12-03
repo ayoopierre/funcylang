@@ -1,0 +1,26 @@
+// if, chars, IO threaded through world, function-typed CAF.
+// RUN: funcy-import %examples/ex4.hir | FileCheck %s
+
+// CHECK-LABEL: func.func @safeDiv
+// CHECK:         %[[C:.*]] = funcy.eq %{{.*}}, %{{.*}} : (i32, i32) -> i1
+// CHECK:         scf.if %[[C]] -> (i32) {
+// CHECK:           funcy.error : i32
+// CHECK:         } else {
+// CHECK:           funcy.div
+
+// CHECK-LABEL: func.func @assertZero
+// CHECK:           funcy.unit
+// CHECK:           funcy.error : !funcy.unit
+
+// CHECK-LABEL: func.func @mainImpl
+// CHECK-SAME:    (%[[W:.*]]: !funcy.world
+// CHECK:           funcy.putchar %[[W]], %{{.*}}
+// CHECK:           funcy.putchar %[[W]], %{{.*}}
+
+// CHECK-LABEL: func.func @_lang_start() -> !funcy.world
+// CHECK:         %[[MAIN:.*]] = funcy.caf_ref @main : !funcy.closure<(!funcy.world) -> !funcy.world>
+// CHECK:         %[[W0:.*]] = funcy.world
+// CHECK:         funcy.closure_app %[[MAIN]](%[[W0]])
+
+// CHECK-LABEL: funcy.caf @main
+// CHECK:         funcy.closure_create @mainImpl() : () -> !funcy.closure<(!funcy.world) -> !funcy.world>

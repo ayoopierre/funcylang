@@ -1,0 +1,5 @@
+// Imported modules must parse back with funcy-opt and print identically.
+// RUN: funcy-import %examples/ex1.hir > %t1.mlir && funcy-opt %t1.mlir | diff %t1.mlir -
+// RUN: funcy-import %examples/ex2.hir > %t2.mlir && funcy-opt %t2.mlir | diff %t2.mlir -
+// RUN: funcy-import %examples/ex3.hir > %t3.mlir && funcy-opt %t3.mlir | diff %t3.mlir -
+// RUN: funcy-import %examples/ex4.hir > %t4.mlir && funcy-opt %t4.mlir | diff %t4.mlir -

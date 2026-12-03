@@ -1,27 +1,33 @@
-#ifndef HIR_BLT
-#error "This is a X-macro, define HIR_BLT(BltOp) before using this file.
+/*
+  X-macro table of HIR builtins. One row per builtin name the frontend emits.
+
+    HIR_BLT_UNARY (hirName, OpClass)  -> HirImporter::emitUnary<funcyd::OpClass>
+    HIR_BLT_BINARY(hirName, OpClass)  -> HirImporter::emitBinary<funcyd::OpClass>
+    HIR_BLT_CUSTOM(hirName, Handler)  -> HirImporter::hirBlt_##Handler
+*/
+#ifndef HIR_BLT_UNARY
+#define HIR_BLT_UNARY(N, Op)
 #endif
-HIR_BLT(funcyConstI64Op)
-HIR_BLT(funcyConstI32Op)
-HIR_BLT(funcyConstI8Op)
-HIR_BLT(funcyConstF64Op)
-HIR_BLT(funcyConstF32Op)
-HIR_BLT(funcyConstBoolOp)
-HIR_BLT(funcyUnitOp)
-HIR_BLT(funcyWorldOp)
-HIR_BLT(funcyErrorOp)
-HIR_BLT(funcyTransposeOp)
-HIR_BLT(funcyPermuteOp)
-HIR_BLT(funcyReshapeOp)
-HIR_BLT(funcyCastOp)
-HIR_BLT(funcyAddOp)
-HIR_BLT(funcySubOp)
-HIR_BLT(funcyMulOp)
-HIR_BLT(funcyDivOp)
-HIR_BLT(funcyAndOp)
-HIR_BLT(funcyOrOp)
-HIR_BLT(funcyMaxOp)
-HIR_BLT(funcyMinOp)
-HIR_BLT(funcyEqOp)
-HIR_BLT(funcyHadamardProdOp)
-#undef HIR_BLT
+#ifndef HIR_BLT_BINARY
+#define HIR_BLT_BINARY(N, Op)
+#endif
+#ifndef HIR_BLT_CUSTOM
+#define HIR_BLT_CUSTOM(N, H)
+#endif
+
+/* Scalar arithmetic and comparison */
+HIR_BLT_BINARY(intadd, funcyAddOp)
+HIR_BLT_BINARY(intdiv, funcyDivOp)
+HIR_BLT_BINARY(inteq, funcyEqOp)
+HIR_BLT_BINARY(chareq, funcyEqOp)
+
+/* IO - sequenced with !funcy.world */
+HIR_BLT_CUSTOM(putchar, PutChar)
+
+HIR_BLT_UNARY(transpose, funcyTransposeOp)
+HIR_BLT_BINARY(hadamard, funcyHadamardProdOp)
+HIR_BLT_CUSTOM(reshape, Reshape)
+
+#undef HIR_BLT_UNARY
+#undef HIR_BLT_BINARY
+#undef HIR_BLT_CUSTOM

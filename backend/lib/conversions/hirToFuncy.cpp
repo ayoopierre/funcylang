@@ -1,17 +1,28 @@
 #include <funcy/conversions/hirToFuncy.h>
 
+#include <funcy/dialects/funcy/funcyAttrs.h>
 #include <funcy/dialects/funcy/funcyDialect.h>
 #include <funcy/dialects/funcy/funcyOps.h>
+#include <funcy/dialects/funcy/funcyTypes.h>
 #include <funcy/hir/ExprVisitor.h>
 
+#include <llvm/ADT/APInt.h>
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/SmallVector.h>
+#include <llvm/ADT/StringMap.h>
+#include <llvm/ADT/StringSwitch.h>
+#include <mlir/Dialect/Arith/IR/Arith.h>
+#include <mlir/Dialect/Func/IR/FuncOps.h>
+#include <mlir/Dialect/SCF/IR/SCF.h>
 #include <mlir/IR/Builders.h>
 #include <mlir/IR/Diagnostics.h>
-#include <mlir/IR/Verifier.h>
 
 namespace funcy {
+namespace {
+
+constexpr ::llvm::StringLiteral kUsageAttrName = "funcy.usage";
+
 funcyd::Usage toUsage(hir::Usage u) {
   switch (u) {
   case hir::Usage::Unused:
@@ -41,30 +52,34 @@ public:
         ::mlir::ModuleOp::create(fileLoc);
     builder.setInsertionPointToEnd(module->getBody());
 
-    for (const std::unique_ptr<hir::FuncDef> &f : program.funcs) {
-      if (::mlir::failed(importFunc(*f)))
-        return nullptr;
-    }
+    /* Each symbol is forward declared for cross-refrences */
+    for (const Ptr<hir::FuncDef> &f : program.funcs)
+      declareFunc(*f);
+    for (const Ptr<hir::CafDef> &c : program.cafs)
+      declareCaf(*c);
 
-    return nullptr;
+    for (const Ptr<hir::FuncDef> &f : program.funcs)
+      if (::mlir::failed(importFuncBody(*f)))
+        return nullptr;
+    for (const Ptr<hir::CafDef> &c : program.cafs)
+      if (::mlir::failed(importCafBody(*c)))
+        return nullptr;
+
+    return module;
   }
 
 /*
-  Declare visitors for all possible expressions. The only
-  diffrence to the hir::HirDumper visitor is that we return
-  SSA ::mlir::Value upwards from all expressions. Those have
-  to be used to form appropriate MLIR operations.
+  Declare visitors for all possible expressions. Every visitor returns
+  the SSA ::mlir::Value holding the value of the expression.
 */
 #define HIR_EXPR(K, C)                                                         \
   ::llvm::FailureOr<::mlir::Value> visit_impl(const hir::C &e);
 #include <funcy/hir/hirExprs.h>
 
-#define HIR_BLT(C)                                                             \
-  ::llvm::FailureOr<::mlir::Value> hirBltTo_##C(                               \
-      const std::vector<Ptr<hir::Expr>> &args);
-#include <funcy/conversions/hirToFuncyBltMap.h>
-
 private:
+  using BltHandler =
+      ::llvm::FailureOr<::mlir::Value> (HirImporter::*)(const hir::AppExpr &);
+
   ::mlir::Type fromHirType(const hir::Type &type) {
     switch (type.getKind()) {
     case hir::Type::Kind::I1:
@@ -86,17 +101,12 @@ private:
     case hir::Type::Kind::World:
       return funcyd::WorldType::get(&ctx);
     case hir::Type::Kind::Pack:
-      llvm_unreachable("pack type not implemented");
-    case hir::Type::Kind::Func: {
-      const hir::FuncType &funcType = static_cast<const hir::FuncType &>(type);
-      return builder.getFunctionType(
-          ::llvm::map_to_vector(
-              funcType.getArgTypes(),
-              [this](const Ptr<hir::Type> &t) { return fromHirType(*t); }),
-          fromHirType(funcType.getRetType()));
-    }
+      return funcyd::PackType::get(&ctx);
+    case hir::Type::Kind::Func:
+      return funcyd::ClosureType::get(
+          &ctx, fromHirSignature(static_cast<const hir::FuncType &>(type)));
     case hir::Type::Kind::Tensor: {
-      const hir::Tensor &tensorType = static_cast<const hir::Tensor &>(type);
+      const auto &tensorType = static_cast<const hir::Tensor &>(type);
       return ::mlir::RankedTensorType::get(
           tensorType.getShape(), fromHirType(tensorType.getFieldType()));
     }
@@ -105,258 +115,558 @@ private:
     llvm_unreachable("Unknown HIR type");
   }
 
+  /* Signature of a function or closure: arguments and result are values */
+  ::mlir::FunctionType fromHirSignature(const hir::FuncType &funcType) {
+    ::llvm::SmallVector<::mlir::Type> args = ::llvm::map_to_vector(
+        funcType.getArgTypes(),
+        [this](const Ptr<hir::Type> &t) { return fromHirType(*t); });
+    return builder.getFunctionType(args, fromHirType(funcType.getRetType()));
+  }
+
+  /*
+    We currentlly do not keep loc information in hir exprs. This
+    requires small change to parser - once that is done we may
+    change location access here.
+  */
+  ::mlir::Location loc(const hir::Expr &) const { return fileLoc; }
+
+  funcyd::UsageAttr usageAttr(hir::Usage usage) {
+    return funcyd::UsageAttr::get(&ctx, toUsage(usage));
+  }
+
   ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>>
-  toMlirValue(const std::vector<Ptr<hir::Expr>> &vs) {
-    auto mapped = ::llvm::map_to_vector(
-        vs, [&](const Ptr<hir::Expr> &v) { return visit(*v); });
-
-    if (::llvm::any_of(mapped, [](const ::llvm::FailureOr<::mlir::Value> &r) {
-          return ::llvm::failed(r);
-        }))
-      return ::llvm::LogicalResult::failure();
-
-    return ::llvm::map_to_vector(
-        mapped, [](const ::llvm::FailureOr<::mlir::Value> &v) { return *v; });
-  }
-
-  ::mlir::LogicalResult importFunc(const hir::FuncDef &func) {
-    const auto &args = func.getArgs();
-    const auto &ret = func.getRetType();
-    const auto &name = func.getName();
-    const auto &body = func.getBody();
-
-    ::mlir::Type mlirRet = fromHirType(ret);
-    ::llvm::SmallVector<::mlir::Type> mlirArgs;
-    mlirArgs.reserve(args.size());
-
-    for (const auto &arg : args)
-      mlirArgs.push_back(fromHirType(*arg.type));
-
-    auto functionOp = ::mlir::func::FuncOp::create(
-        builder, builder.getUnknownLoc(), name,
-        ::mlir::FunctionType::get(&ctx, mlirArgs, mlirRet));
-
-    ::mlir::Block *functionBody = functionOp.addEntryBlock();
-
-    /* Insertion guard will reset insertion point when exiting scope */
-    {
-      auto insertionGuard = ::mlir::OpBuilder::InsertionGuard(builder);
-      builder.setInsertionPointToStart(functionBody);
-
-      /* In our case function body is essentially single complex expression */
-      auto ret = visit(*body);
-
-      if (!llvm::succeeded(ret)) {
-        return ::mlir::emitError(builder.getUnknownLoc());
-      }
-
-      /* We have expression assosiated ::mlir::Value - emit builtin return (dont
-       * need instance later) */
-      ::mlir::func::ReturnOp::create(builder, builder.getUnknownLoc(), {*ret});
+  visitAll(const std::vector<Ptr<hir::Expr>> &exprs) {
+    ::llvm::SmallVector<::mlir::Value> values;
+    values.reserve(exprs.size());
+    for (const Ptr<hir::Expr> &e : exprs) {
+      ::llvm::FailureOr<::mlir::Value> v = visit(*e);
+      if (::mlir::failed(v))
+        return ::mlir::failure();
+      values.push_back(*v);
     }
-
-    return ::mlir::LogicalResult::success();
+    return values;
   }
 
-  ::mlir::LogicalResult importCaf(const hir::CafDef *caf) {
-    /*
-      For CAFs to work we need to define ABI. From MLIR perspective
-      this should be a thunk - refrence to in memory object representation,
-      a accesor function, and calbulation function. Accessor should access
-      in singleton like manner - on first access firce calculation expression
-      and on successive calls should siply return cached value. This however
-      requires runtime support.
-    */
-    (void)caf;
-    llvm_unreachable("Caf materialization not done yet");
+  /*
+    We track the expected type from calling context and visit
+    with expectation. We may have such expectation for instance
+    when performing a saturated function call (function return
+    type has to agree with function body expression type). This
+    requires however a special care when we get AnyType from some
+    contexts. In that cases we insert cast op to ensure type match.
+    In later pass we will establish if cast is possible - but that
+    remain in CastOp logic.
+  */
+  ::llvm::FailureOr<::mlir::Value> visitExpecting(const hir::Expr &e,
+                                                  ::mlir::Type expected) {
+    ::mlir::Type saved = expectedType;
+    expectedType = expected;
+    ::llvm::FailureOr<::mlir::Value> v = visit(e);
+    expectedType = saved;
+
+    if (::mlir::failed(v) || v->getType() == expected)
+      return v;
+
+    if (::llvm::isa<funcyd::AnyType>(v->getType()))
+      return funcyd::funcyCastOp::create(builder, loc(e), expected, *v,
+                                         ::mlir::TypeAttr::get(expected))
+          .getResult();
+
+    return ::mlir::emitError(loc(e))
+           << "expression of type " << v->getType() << " used where "
+           << expected << " is expected";
+  }
+
+  void declareFunc(const hir::FuncDef &func) {
+    ::llvm::SmallVector<::mlir::Type> args =
+        ::llvm::map_to_vector(func.getArgs(), [this](const hir::Binding &b) {
+          return fromHirType(*b.type);
+        });
+    ::mlir::FunctionType sig =
+        builder.getFunctionType(args, fromHirType(func.getRetType()));
+
+    /* Make sure to store binding infomration as attributes (one per arg) */
+    auto funcOp =
+        ::mlir::func::FuncOp::create(builder, fileLoc, func.getName(), sig);
+    for (auto [idx, arg] : ::llvm::enumerate(func.getArgs()))
+      funcOp.setArgAttr(idx, kUsageAttrName, usageAttr(arg.usage));
+
+    funcByName[func.getName()] = funcOp;
+  }
+
+  void declareCaf(const hir::CafDef &caf) {
+    cafByName[caf.getName()] = funcyd::funcyCafOp::create(
+        builder, fileLoc, caf.getName(), fromHirType(caf.getType()));
+  }
+
+  /*
+    After function was declared we materialize its body. In
+    our case this is a single expression from AST node body
+    and a return op.
+  */
+  ::mlir::LogicalResult importFuncBody(const hir::FuncDef &func) {
+    ::mlir::func::FuncOp funcOp = funcByName.lookup(func.getName());
+    ::mlir::Block *entry = funcOp.addEntryBlock();
+
+    for (auto [arg, value] :
+         ::llvm::zip_equal(func.getArgs(), entry->getArguments()))
+      locsByLocId[arg.loc] = value;
+
+    ::mlir::OpBuilder::InsertionGuard guard(builder);
+    builder.setInsertionPointToStart(entry);
+
+    ::llvm::FailureOr<::mlir::Value> ret =
+        visitExpecting(*func.getBody(), funcOp.getFunctionType().getResult(0));
+    if (::mlir::failed(ret))
+      return ::mlir::failure();
+
+    ::mlir::func::ReturnOp::create(builder, fileLoc, ::mlir::ValueRange{*ret});
+    return ::mlir::success();
+  }
+
+  /*
+    A CAF is a global value. Its evaluate-once semantics (an updatable thunk
+    in runtime memory) are introduced later by a runtime lowering pass.
+  */
+  ::mlir::LogicalResult importCafBody(const hir::CafDef &caf) {
+    funcyd::funcyCafOp cafOp = cafByName.lookup(caf.getName());
+
+    ::mlir::OpBuilder::InsertionGuard guard(builder);
+    builder.createBlock(&cafOp.getBody());
+
+    ::llvm::FailureOr<::mlir::Value> value =
+        visitExpecting(*caf.getBody(), cafOp.getType());
+    if (::mlir::failed(value))
+      return ::mlir::failure();
+
+    funcyd::funcyYieldOp::create(builder, fileLoc, *value);
+    return ::mlir::success();
   }
 
   ::llvm::FailureOr<::mlir::Value>
-  handleFunctionApplication(const hir::FuncRefExpr &funcRefExpr,
-                            const std::vector<Ptr<hir::Expr>> &args);
+  handleFunctionApplication(const hir::FuncRefExpr &funcRef,
+                            const hir::AppExpr &app);
 
   ::llvm::FailureOr<::mlir::Value>
-  handleBuiltinApplication(const hir::BltRefExpr &funcRefExpr,
-                           const std::vector<Ptr<hir::Expr>> &args);
+  handleBuiltinApplication(const hir::BltRefExpr &bltRef,
+                           const hir::AppExpr &app);
 
   ::llvm::FailureOr<::mlir::Value>
-  handleClosureApplication(const hir::LocRefExpr &locRefExpr,
-                           const std::vector<Ptr<hir::Expr>> &args);
+  handlePackApplication(const hir::PackExpr &packRef, const hir::AppExpr &app);
+
+  ::llvm::FailureOr<::mlir::Value>
+  handleClosureApplication(const hir::Expr &callee, const hir::AppExpr &app);
+
+  template <class OpT>
+  ::llvm::FailureOr<::mlir::Value> emitUnary(const hir::AppExpr &app) {
+    ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
+        visitAll(app.getArgs());
+    if (::mlir::failed(ops))
+      return ::mlir::failure();
+    if (ops->size() != 1)
+      return ::mlir::emitError(loc(app))
+             << "expected 1 operand, got " << ops->size();
+
+    return OpT::create(builder, loc(app), fromHirType(app.getType()), (*ops)[0])
+        .getResult();
+  }
+
+  template <class OpT>
+  ::llvm::FailureOr<::mlir::Value> emitBinary(const hir::AppExpr &app) {
+    ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
+        visitAll(app.getArgs());
+    if (::mlir::failed(ops))
+      return ::mlir::failure();
+    if (ops->size() != 2)
+      return ::mlir::emitError(loc(app))
+             << "expected 2 operands, got " << ops->size();
+
+    return OpT::create(builder, loc(app), fromHirType(app.getType()), (*ops)[0],
+                       (*ops)[1])
+        .getResult();
+  }
+
+/* Builtins needing more than operands and a result type */
+#define HIR_BLT_CUSTOM(N, H)                                                   \
+  ::llvm::FailureOr<::mlir::Value> hirBlt_##H(const hir::AppExpr &app);
+#include <funcy/conversions/hirToFuncyBltMap.h>
 
   ::mlir::MLIRContext &ctx;
   ::mlir::OpBuilder builder;
   ::mlir::Location fileLoc;
-  ::mlir::Type valueType; // !funcy.value, created once
+  /* Type required by the enclosing context, used by untyped `error` */
+  ::mlir::Type expectedType;
   ::llvm::DenseMap<hir::LocId, ::mlir::Value> locsByLocId;
-  ::llvm::DenseMap<::llvm::StringRef, ::mlir::func::FuncOp> funcByName;
+  ::llvm::StringMap<::mlir::func::FuncOp> funcByName;
+  ::llvm::StringMap<funcyd::funcyCafOp> cafByName;
 };
-
-// #define HIR_EXPR(K, C) \
-//   ::llvm::FailureOr<::mlir::Value> HirImporter::visit_impl(const hir::C &c) {
-//   \
-//     llvm_unreachable(#C " not implemented"); \
-//   }
-// #include <funcy/hir/hirExprs.h>
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::FuncRefExpr &funcRefExpr) {
-  /*
-    The function call needs to refrence a function and operands.
-    Therefore we don't need to lower the function refrence itself.
+  /* 
+    We translate normal function refrence to closure with no
+    bound args. This will simplify calling later (basically
+    we will have app expr which refrences closure SSA)
   */
-  (void)funcRefExpr;
-  llvm_unreachable("Function refrence node should not be refrence directly");
+  return funcyd::funcyClosureCreateOp::create(
+             builder, loc(funcRefExpr), fromHirType(funcRefExpr.getType()),
+             funcRefExpr.getFuncName(), ::mlir::ValueRange{})
+      .getResult();
 }
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::CafRefExpr &cafRefExpr) {
-  llvm_unreachable("not implemented");
+  /* Refrence CAF - handled by runtime mostly */
+  return funcyd::funcyCafRefOp::create(builder, loc(cafRefExpr),
+                                       fromHirType(cafRefExpr.getType()),
+                                       cafRefExpr.getCafName())
+      .getResult();
 }
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::BltRefExpr &bltRefExpr) {
-  llvm_unreachable("not implement");
+  /*
+    Perhaps this limitation is stupid and should be
+    the same as normal function ref? In this case
+    programmer may wrap builtin in own function?
+  */
+  return ::mlir::emitError(loc(bltRefExpr))
+         << "builtin '" << bltRefExpr.getBltName()
+         << "' must be applied (builtins are always saturated)";
 }
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::LocRefExpr &locRefExpr) {
-  return locsByLocId[locRefExpr.getLocId()];
-}
-
-::llvm::FailureOr<::mlir::Value> HirImporter::handleFunctionApplication(
-    const hir::FuncRefExpr &funcRefExpr,
-    const std::vector<Ptr<hir::Expr>> &args) {
-  /*
-    Handle closure and function call paths. We omit type assertions
-    since it should already be done.
-  */
-  const auto &funcType =
-      static_cast<const hir::FuncType &>(funcRefExpr.getType());
-  const auto &mlirSigType = fromHirType(funcRefExpr.getType());
-  const ::mlir::FunctionType &mlirFuncType =
-      static_cast<const ::mlir::FunctionType &>(mlirSigType);
-
-  auto mappedArgs = toMlirValue(args);
-
-  if (::llvm::failed(mappedArgs))
-    return llvm::LogicalResult::failure();
-
-  if (args.size() != funcType.getArgTypes().size()) {
-    /*
-      Handle creation of a closure object. We need to
-      match already bound variables adn remove them from
-      the arg list.
-    */
-
-    auto closureObj = funcyd::funcyClosureCreateOp::create(
-        builder, builder.getUnknownLoc(),
-        {funcyd::ClosureType::get(&ctx, mlirFuncType)}, *mappedArgs,
-        {::mlir::FlatSymbolRefAttr::get(
-            builder.getStringAttr(funcRefExpr.getFuncName()))});
-
-    return *closureObj->getResults().begin();
-  } else {
-    /* Handle saturated call */
-    auto callOp = ::mlir::func::CallOp::create(
-        builder, builder.getUnknownLoc(), funcRefExpr.getFuncName(),
-        {fromHirType(funcType.getRetType())}, *mappedArgs);
-
-    return *callOp->getResults().begin();
-  }
-}
-
-::llvm::FailureOr<::mlir::Value>
-HirImporter::handleBuiltinApplication(const hir::BltRefExpr &funcRefExpr,
-                                      const std::vector<Ptr<hir::Expr>> &args) {
-  /*
-    We do hold assumption on saturated builtin calls. We essentially
-    need mapping between builtin names and their implementations. We may use X
-    macro based solution to dynamically create string based dispatch to lowering
-    routines. We may use same X macro method for declarations.
-  */
-  using BltHandler = ::llvm::FailureOr<::mlir::Value> (HirImporter::*)(
-      const std::vector<Ptr<hir::Expr>> &);
-  BltHandler handler =
-      ::llvm::StringSwitch<BltHandler>(funcRefExpr.getBltName())
-#define HIR_BLT(C) .Case(#C, &HirImporter::hirBltTo_##C)
-#include <funcy/conversions/hirToFuncyBltMap.h>
-          .Default(nullptr);
-  if (!handler)
-    return ::llvm::LogicalResult::failure();
-  return (this->*handler)(args); // or std::invoke(h, this, args)
-}
-
-::llvm::FailureOr<::mlir::Value>
-HirImporter::handleClosureApplication(const hir::LocRefExpr &locRefExpr,
-                                      const std::vector<Ptr<hir::Expr>> &args) {
-  llvm_unreachable("tmp");
+  auto it = locsByLocId.find(locRefExpr.getLocId());
+  if (it == locsByLocId.end())
+    return ::mlir::emitError(loc(locRefExpr))
+           << "reference to unbound loc " << locRefExpr.getLocId();
+  return it->second;
 }
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::AppExpr &appExpr) {
   /*
-    Implementation may have couple paths. First based on:
-    1. Is this a starurated or partial application?
-    2. Do we apply a builtin or actual function?
-    3. If refrenced callable is a loc expression,
-    it has to be application to a closure.
-    The question that may remain is that, why would we even
-    need saturated call of a builtin? Type infernece shall
-    work anyway.
+    Known callees are handled directly. Any other callee
+    evaluates to a closure value.
   */
-  const auto &funcRef = appExpr.getFunc();
-  const auto &args = appExpr.getArgs();
-  switch (funcRef->getKind()) {
+  const hir::Expr &callee = *appExpr.getFunc();
+  switch (callee.getKind()) {
   case hir::Expr::Kind::Func:
     return handleFunctionApplication(
-        static_cast<const hir::FuncRefExpr &>(*funcRef), args);
+        static_cast<const hir::FuncRefExpr &>(callee), appExpr);
   case hir::Expr::Kind::Blt:
     return handleBuiltinApplication(
-        static_cast<const hir::BltRefExpr &>(*funcRef), args);
-  case hir::Expr::Kind::Loc:
-    return handleClosureApplication(
-        static_cast<const hir::LocRefExpr &>(*funcRef), args);
+        static_cast<const hir::BltRefExpr &>(callee), appExpr);
+  case hir::Expr::Kind::Pack:
+    return handlePackApplication(static_cast<const hir::PackExpr &>(callee),
+                                 appExpr);
   default:
-    break;
+    return handleClosureApplication(callee, appExpr);
+  }
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::handleFunctionApplication(const hir::FuncRefExpr &funcRef,
+                                       const hir::AppExpr &app) {
+  ::mlir::func::FuncOp callee = funcByName.lookup(funcRef.getFuncName());
+  if (!callee)
+    return ::mlir::emitError(loc(app))
+           << "call to unknown function '" << funcRef.getFuncName() << "'";
+
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> args =
+      visitAll(app.getArgs());
+  if (::mlir::failed(args))
+    return ::mlir::failure();
+
+  const unsigned arity = callee.getFunctionType().getNumInputs();
+
+  if (args->size() < arity) {
+    /*
+      Partial application: capture the given arguments. The result type is
+      the closure over the remaining arguments, which HIR gives as the type
+      of the application itself.
+    */
+    return funcyd::funcyClosureCreateOp::create(builder, loc(app),
+                                                fromHirType(app.getType()),
+                                                funcRef.getFuncName(), *args)
+        .getResult();
   }
 
-  llvm_unreachable("Unexpected expression refrence as callee");
+  if (args->size() > arity)
+    return ::mlir::emitError(loc(app))
+           << "oversaturated call to '" << funcRef.getFuncName() << "'";
+
+  /* Saturated, known call - always single result */
+  return ::mlir::func::CallOp::create(builder, loc(app), callee, *args)
+      .getResult(0);
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::handleBuiltinApplication(const hir::BltRefExpr &bltRef,
+                                      const hir::AppExpr &app) {
+  /*
+    Builtins are always saturated. The switch only selects a member
+    function pointer; the selected handler is invoked once, on `this`.
+    The handler selection in string switch is done due to the fact that
+    .Case(Str, Val) when adding cases, will evaluate every Val. This
+    way we select appropriate handler and visit once.
+  */
+  BltHandler handler = ::llvm::StringSwitch<BltHandler>(bltRef.getBltName())
+#define HIR_BLT_UNARY(N, Op) .Case(#N, &HirImporter::emitUnary<funcyd::Op>)
+#define HIR_BLT_BINARY(N, Op) .Case(#N, &HirImporter::emitBinary<funcyd::Op>)
+#define HIR_BLT_CUSTOM(N, H) .Case(#N, &HirImporter::hirBlt_##H)
+#include <funcy/conversions/hirToFuncyBltMap.h>
+                           .Default(nullptr);
+
+  if (!handler)
+    return ::mlir::emitError(loc(app))
+           << "unknown builtin '" << bltRef.getBltName() << "'";
+
+  return (this->*handler)(app);
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::handlePackApplication(const hir::PackExpr &packRef,
+                                   const hir::AppExpr &app) {
+  if (app.getArgs().size() != packRef.getArity())
+    return ::mlir::emitError(loc(app))
+           << "constructor with tag " << packRef.getTag() << " expects "
+           << packRef.getArity() << " fields, got " << app.getArgs().size();
+
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> fields =
+      visitAll(app.getArgs());
+  if (::mlir::failed(fields))
+    return ::mlir::failure();
+
+  return funcyd::funcyPackOp::create(builder, loc(app),
+                                     funcyd::PackType::get(&ctx),
+                                     packRef.getTag(), *fields)
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::handleClosureApplication(const hir::Expr &callee,
+                                      const hir::AppExpr &app) {
+  ::llvm::FailureOr<::mlir::Value> closure = visit(callee);
+  if (::mlir::failed(closure))
+    return ::mlir::failure();
+
+  auto closureType = ::llvm::dyn_cast<funcyd::ClosureType>(closure->getType());
+  if (!closureType)
+    return ::mlir::emitError(loc(app))
+           << "callee of type " << closure->getType() << " is not callable";
+
+  if (app.getArgs().size() != closureType.getSignature().getNumInputs())
+    return ::mlir::emitError(loc(app))
+           << "partial application of a closure value is not supported yet";
+
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> args =
+      visitAll(app.getArgs());
+  if (::mlir::failed(args))
+    return ::mlir::failure();
+
+  return funcyd::funcyClosureAppOp::create(
+             builder, loc(app), fromHirType(app.getType()), *closure, *args)
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::hirBlt_PutChar(const hir::AppExpr &app) {
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
+      visitAll(app.getArgs());
+  if (::mlir::failed(ops))
+    return ::mlir::failure();
+  if (ops->size() != 2)
+    return ::mlir::emitError(loc(app))
+           << "putchar expects 2 operands, got " << ops->size();
+
+  return funcyd::funcyPutCharOp::create(builder, loc(app),
+                                        fromHirType(app.getType()), (*ops)[0],
+                                        (*ops)[1])
+      .getResult();
 }
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::LetExpr &letExpr) {
-  llvm_unreachable("not implemneted");
+  /*
+    Strict for now: the bind is evaluated in place. The usage is kept as
+    an attribute on the defining op, so a later laziness pass can turn
+    lazy bindings into thunks.
+  */
+  const hir::Binding &binding = letExpr.getBinding();
+
+  ::llvm::FailureOr<::mlir::Value> bound = visit(*letExpr.getBindExpr());
+  if (::mlir::failed(bound))
+    return ::mlir::failure();
+
+  if (::mlir::Operation *def = bound->getDefiningOp())
+    def->setAttr(kUsageAttrName, usageAttr(binding.usage));
+
+  locsByLocId[binding.loc] = *bound;
+  return visit(*letExpr.getBody());
 }
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::IfExpr &ifExpr) {
-  llvm_unreachable("not implemented");
+  ::llvm::FailureOr<::mlir::Value> cond = visit(*ifExpr.getCond());
+  if (::mlir::failed(cond))
+    return ::mlir::failure();
+
+  ::mlir::Type resultType = fromHirType(ifExpr.getType());
+  auto ifOp = ::mlir::scf::IfOp::create(builder, loc(ifExpr),
+                                        ::mlir::TypeRange{resultType}, *cond,
+                                        /*addThenBlock=*/true,
+                                        /*addElseBlock=*/true);
+
+  /* Branches are tail positions, each yields the value of the whole if */
+  auto importBranch = [&](::mlir::Block &block,
+                          const hir::Expr &branch) -> ::mlir::LogicalResult {
+    ::mlir::OpBuilder::InsertionGuard guard(builder);
+    builder.setInsertionPointToStart(&block);
+
+    ::llvm::FailureOr<::mlir::Value> v = visitExpecting(branch, resultType);
+    if (::mlir::failed(v))
+      return ::mlir::failure();
+
+    ::mlir::scf::YieldOp::create(builder, loc(branch), ::mlir::ValueRange{*v});
+    return ::mlir::success();
+  };
+
+  if (::mlir::failed(
+          importBranch(ifOp.getThenRegion().front(), *ifExpr.getThen())) ||
+      ::mlir::failed(
+          importBranch(ifOp.getElseRegion().front(), *ifExpr.getElse())))
+    return ::mlir::failure();
+
+  return ifOp.getResult(0);
 }
 
+/*
+ Similar to if expr however we match by tag. This creates variadic number of regions
+*/
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::MatchExpr &matchExpr) {
-  llvm_unreachable("not implemented");
+  ::llvm::FailureOr<::mlir::Value> scrutinee = visit(*matchExpr.getScrutinee());
+  if (::mlir::failed(scrutinee))
+    return ::mlir::failure();
+
+  const std::vector<hir::MatchExpr::Alt> &alts = matchExpr.getAlts();
+  ::llvm::SmallVector<int64_t> tags =
+      ::llvm::map_to_vector(alts, [](const hir::MatchExpr::Alt &alt) {
+        return static_cast<int64_t>(alt._tag);
+      });
+
+  ::mlir::Type resultType = fromHirType(matchExpr.getType());
+  auto matchOp = funcyd::funcyMatchOp::create(
+      builder, loc(matchExpr), resultType, *scrutinee, tags, alts.size());
+
+  /* One region per alternative, block arguments are the unpacked fields */
+  for (auto [alt, region] : ::llvm::zip_equal(alts, matchOp.getAlts())) {
+    ::llvm::SmallVector<::mlir::Type> fieldTypes =
+        ::llvm::map_to_vector(alt._bindings, [this](const hir::Binding &b) {
+          return fromHirType(*b.type);
+        });
+    ::llvm::SmallVector<::mlir::Location> fieldLocs(fieldTypes.size(),
+                                                    loc(matchExpr));
+
+    ::mlir::OpBuilder::InsertionGuard guard(builder);
+    ::mlir::Block *block =
+        builder.createBlock(&region, {}, fieldTypes, fieldLocs);
+
+    for (auto [binding, value] :
+         ::llvm::zip_equal(alt._bindings, block->getArguments()))
+      locsByLocId[binding.loc] = value;
+
+    ::llvm::FailureOr<::mlir::Value> v = visitExpecting(*alt._body, resultType);
+    if (::mlir::failed(v))
+      return ::mlir::failure();
+
+    funcyd::funcyYieldOp::create(builder, loc(*alt._body), *v);
+  }
+
+  return matchOp.getResult();
 }
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::PackExpr &packExpr) {
-  llvm_unreachable("not implemented");
+  /* A constructor not used as a callee must be nullary */
+  if (packExpr.getArity() != 0)
+    return ::mlir::emitError(loc(packExpr))
+           << "constructor with tag " << packExpr.getTag()
+           << " must be applied to " << packExpr.getArity() << " fields";
+
+  return funcyd::funcyPackOp::create(builder, loc(packExpr),
+                                     funcyd::PackType::get(&ctx),
+                                     packExpr.getTag(), ::mlir::ValueRange{})
+      .getResult();
 }
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::IntExpr &intExpr) {
-  llvm_unreachable("not implemented");
+  return ::mlir::arith::ConstantOp::create(
+             builder, loc(intExpr),
+             builder.getIntegerAttr(builder.getI32Type(),
+                                    ::llvm::APInt(32, intExpr.getVal(),
+                                                  /*isSigned=*/true)))
+      .getResult();
 }
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::CharExpr &charExpr) {
-  llvm_unreachable("not implemented");
+  return ::mlir::arith::ConstantOp::create(
+             builder, loc(charExpr),
+             builder.getIntegerAttr(builder.getI8Type(),
+                                    ::llvm::APInt(8, static_cast<unsigned char>(
+                                                         charExpr.getVal()))))
+      .getResult();
 }
 
-#define HIR_BLT(C)                                                             \
-  ::llvm::FailureOr<::mlir::Value> HirImporter::hirBltTo_##C(                  \
-      const std::vector<Ptr<hir::Expr>> &args) {                               \
-    llvm_unreachable("not implemented");                                       \
-  }
-#include <funcy/conversions/hirToFuncyBltMap.h>
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::TrueExpr &trueExpr) {
+  return ::mlir::arith::ConstantOp::create(
+             builder, loc(trueExpr),
+             builder.getIntegerAttr(builder.getI1Type(), ::llvm::APInt(1, 1)))
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::FalseExpr &falseExpr) {
+  return ::mlir::arith::ConstantOp::create(
+             builder, loc(falseExpr),
+             builder.getIntegerAttr(builder.getI1Type(), ::llvm::APInt(1, 0)))
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::UnitExpr &unitExpr) {
+  return funcyd::funcyUnitOp::create(builder, loc(unitExpr)).getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::WorldExpr &worldExpr) {
+  return funcyd::funcyWorldOp::create(builder, loc(worldExpr)).getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::ErrorExpr &errorExpr) {
+  /* Untyped error takes the type its context expects */
+  ::mlir::Type type = fromHirType(errorExpr.getType());
+  if (::llvm::isa<funcyd::AnyType>(type) && expectedType)
+    type = expectedType;
+
+  return funcyd::funcyErrorOp::create(builder, loc(errorExpr), type)
+      .getResult();
+}
+
+} // namespace
+
+::mlir::OwningOpRef<::mlir::ModuleOp> importHir(const hir::Program &program,
+                                                ::mlir::MLIRContext &ctx,
+                                                ::llvm::StringRef name) {
+  ctx.loadDialect<funcyd::funcyDialect, ::mlir::func::FuncDialect,
+                  ::mlir::arith::ArithDialect, ::mlir::scf::SCFDialect>();
+  return HirImporter(ctx, name).run(program);
+}
+
 } // namespace funcy
