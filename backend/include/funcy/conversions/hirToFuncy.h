@@ -9,7 +9,6 @@
 
 namespace funcy {
 
-
 ::mlir::OwningOpRef<::mlir::ModuleOp> importHir(const hir::Program &program,
                                                 ::mlir::MLIRContext &ctx,
                                                 ::llvm::StringRef name);
