@@ -4,6 +4,9 @@
 #include <mlir/IR/Builders.h>
 #include <mlir/IR/OpImplementation.h>
 
+#include <llvm/ADT/DenseSet.h>
+#include <llvm/ADT/STLExtras.h>
+
 #define GET_OP_CLASSES
 #include <funcy/dialects/funcy/FuncyOps.cpp.inc>
 
@@ -29,88 +32,102 @@ namespace funcy::funcyd {
 */
 
 /*
- NOTE: Actually custom builders may be a bad idea. The walker itself may
- capture this logic.
+ NOTE: Custom builders were removed - the importer always provides the
+ result type taken from HIR, so the ODS-generated builders suffice.
 */
 
-void funcyConstI64Op::build(::mlir::OpBuilder &builder,
-                            ::mlir::OperationState &opState, int64_t value) {
-  build(builder, opState, builder.getI64Type(),
-        builder.getI64IntegerAttr(value));
+/*
+ Verifiers. The HIR importer trusts frontend types, these checks guard
+ the dialect invariants for any producer (importer, passes, .mlir files).
+*/
+
+::mlir::LogicalResult funcyClosureCreateOp::verifySymbolUses(
+    ::mlir::SymbolTableCollection &symbolTable) {
+  auto callee = symbolTable.lookupNearestSymbolFrom<::mlir::func::FuncOp>(
+      *this, getCallableAttr());
+  if (!callee)
+    return emitOpError("'") << getCallable()
+                            << "' does not reference a valid function";
+
+  ::mlir::FunctionType calleeType = callee.getFunctionType();
+  ::mlir::FunctionType closureSig = getResult().getType().getSignature();
+  const size_t numCaptures = getCaptures().size();
+
+  if (numCaptures + closureSig.getNumInputs() != calleeType.getNumInputs())
+    return emitOpError("captures plus closure arguments must match the arity "
+                       "of the callee");
+
+  for (auto [idx, capture] : ::llvm::enumerate(getCaptures()))
+    if (capture.getType() != calleeType.getInput(idx))
+      return emitOpError("capture #") << idx << " type mismatch";
+
+  if (calleeType.getInputs().drop_front(numCaptures) !=
+          closureSig.getInputs() ||
+      calleeType.getResults() != closureSig.getResults())
+    return emitOpError("closure signature ")
+           << closureSig << " does not match the remainder of " << calleeType;
+
+  return ::mlir::success();
 }
 
-void funcyConstI32Op::build(::mlir::OpBuilder &builder,
-                            ::mlir::OperationState &opState, int32_t value) {
-  build(builder, opState, builder.getI32Type(),
-        builder.getI32IntegerAttr(value));
+::mlir::LogicalResult funcyClosureAppOp::verify() {
+  ::mlir::FunctionType sig = getClosure().getType().getSignature();
+
+  if (::mlir::TypeRange(getArgs()) != ::mlir::TypeRange(sig.getInputs()))
+    return emitOpError("argument types do not match closure signature ")
+           << sig;
+  if (sig.getNumResults() != 1 || sig.getResult(0) != getResult().getType())
+    return emitOpError("result type does not match closure signature ") << sig;
+
+  return ::mlir::success();
 }
 
-void funcyConstI8Op::build(::mlir::OpBuilder &builder,
-                           ::mlir::OperationState &opState, int8_t value) {
-  build(builder, opState, builder.getI8Type(), builder.getI8IntegerAttr(value));
+static ::mlir::LogicalResult verifyYieldedType(::mlir::Operation *op,
+                                               ::mlir::Region &region,
+                                               ::mlir::Type expected) {
+  auto yield = ::llvm::dyn_cast<funcyYieldOp>(region.front().getTerminator());
+  if (!yield)
+    return op->emitOpError("region must end with funcy.yield");
+  if (yield.getValue().getType() != expected)
+    return op->emitOpError("yields ")
+           << yield.getValue().getType() << " but expected " << expected;
+  return ::mlir::success();
 }
 
-void funcyConstF64Op::build(::mlir::OpBuilder &builder,
-                            ::mlir::OperationState &opState, double value) {
-  build(builder, opState, builder.getF64Type(), builder.getF64FloatAttr(value));
+::mlir::LogicalResult funcyMatchOp::verify() {
+  if (getTags().size() != getAlts().size())
+    return emitOpError("expected one tag per alternative, got ")
+           << getTags().size() << " tags and " << getAlts().size()
+           << " alternatives";
+
+  ::llvm::SmallDenseSet<int64_t> seen;
+  for (int64_t tag : getTags())
+    if (!seen.insert(tag).second)
+      return emitOpError("duplicate tag ") << tag;
+
+  for (::mlir::Region &alt : getAlts())
+    if (::mlir::failed(verifyYieldedType(*this, alt, getResult().getType())))
+      return ::mlir::failure();
+
+  return ::mlir::success();
 }
 
-void funcyConstF32Op::build(::mlir::OpBuilder &builder,
-                            ::mlir::OperationState &opState, float value) {
-  build(builder, opState, builder.getF32Type(), builder.getF32FloatAttr(value));
+::mlir::LogicalResult funcyCafOp::verify() {
+  if (getBody().front().getNumArguments() != 0)
+    return emitOpError("body must not have arguments");
+  return verifyYieldedType(*this, getBody(), getType());
 }
 
-void funcyConstBoolOp::build(::mlir::OpBuilder &builder,
-                             ::mlir::OperationState &opState, bool value) {
-  build(builder, opState, builder.getI1Type(), builder.getBoolAttr(value));
-}
-
-void funcyTransposeOp::build(::mlir::OpBuilder &builder,
-                             ::mlir::OperationState &opState,
-                             ::mlir::Value arg) {
-  ::mlir::Type argType = arg.getType(), retType;
-  if (auto rt = ::llvm::dyn_cast<::mlir::RankedTensorType>(argType);
-      rt && rt.getRank() == 2) {
-    retType = mlir::RankedTensorType::get({rt.getDimSize(1), rt.getDimSize(0)},
-                                          rt.getElementType());
-  }
-  build(builder, opState, retType, arg);
-}
-
-void funcyPermuteOp::build(::mlir::OpBuilder &builder,
-                           ::mlir::OperationState &opState, ::mlir::Value arg,
-                           ::llvm::ArrayRef<int64_t> permutation) {
-  ::mlir::Type argType = arg.getType(), retType;
-
-  if (auto rt = ::llvm::dyn_cast<::mlir::RankedTensorType>(argType); rt) {
-    ::llvm::ArrayRef<int64_t> argShape = rt.getShape();
-    ::llvm::SmallVector<int64_t> newShape;
-    newShape.reserve(permutation.size());
-
-    for (int64_t idx : permutation)
-      newShape.push_back(argShape[idx]);
-
-    retType = ::mlir::RankedTensorType::get(newShape, rt.getElementType());
-  }
-
-  build(builder, opState, retType, arg);
-}
-
-void funcyCastOp::build(::mlir::OpBuilder &builder,
-                        ::mlir::OperationState &opState, ::mlir::Value arg,
-                        ::mlir::Type targetType) {
-  /* Operand and target type info should be sufficient to lower later */
-  build(builder, opState, targetType, arg);
-}
-
-void funcyClosureCreateOp::build(::mlir::OpBuilder &builder,
-                                 ::mlir::OperationState &opState,
-                                 ::mlir::func::FuncOp func,
-                                 ::llvm::ArrayRef<::mlir::Value> captures) {
-  opState.addOperands(captures);
-  opState.addAttribute("callable",
-                       ::mlir::FlatSymbolRefAttr::get(func.getOperation()));
-  opState.addTypes(
-      {ClosureType::get(builder.getContext(), func.getFunctionType())});
+::mlir::LogicalResult
+funcyCafRefOp::verifySymbolUses(::mlir::SymbolTableCollection &symbolTable) {
+  auto caf =
+      symbolTable.lookupNearestSymbolFrom<funcyCafOp>(*this, getCafAttr());
+  if (!caf)
+    return emitOpError("'") << getCaf() << "' does not reference a valid CAF";
+  if (caf.getType() != getResult().getType())
+    return emitOpError("result type ")
+           << getResult().getType() << " does not match CAF type "
+           << caf.getType();
+  return ::mlir::success();
 }
 } // namespace funcy::funcyd

@@ -1,0 +1,6 @@
+1.302457e-02 dialect/invalid.mlir
+7.794380e-03 import/ex1.test
+8.745193e-03 import/ex2.test
+7.709742e-03 import/ex3.test
+8.726835e-03 import/ex4.test
+2.058332e-01 import/roundtrip.test

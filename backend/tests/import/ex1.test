@@ -1,0 +1,8 @@
+// Saturated builtin application.
+// RUN: funcy-import %examples/ex1.hir | FileCheck %s
+
+// CHECK-LABEL: func.func @add
+// CHECK-SAME:    (%[[A:.*]]: i32 {funcy.usage = #funcy.usage<once>}, %[[B:.*]]: i32 {funcy.usage = #funcy.usage<once>}) -> i32
+// CHECK:         %[[R:.*]] = funcy.add %[[A]], %[[B]] : (i32, i32) -> i32
+// CHECK-NOT:     funcy.add
+// CHECK:         return %[[R]] : i32

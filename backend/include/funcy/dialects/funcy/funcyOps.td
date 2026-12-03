@@ -21,96 +21,7 @@ class funcyConstOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
     let results = (outs AnyType:$result);
 }
 
-def funcyConstI64Op : funcyConstOp<"const_i64">{
-    let summary = "i64 literal";
-
-    let arguments = (ins I64Attr:$value);
-    let results = (outs I64:$result);
-
-    let assemblyFormat = [{
-        $value attr-dict `:` type($result)
-    }];
-    let builders = [
-        OpBuilder<(ins "int64_t":$value)>
-        // WARNING: Adding custom builder will make mlir-tablegen
-        // generate declaration but no definition. It is up to programmer
-        // to provide definition. It should produce signature like:
-        // void ::funcy::funcyd::funcyConstI64Op::build(::mlir::OpBuilder &opBuilder, ::mlir::OperationState &odsState, int64_t value);
-    ];
-}
-
-def funcyConstI32Op : funcyConstOp<"const_i32">{
-    let summary = "i32 literal";
-
-    let arguments = (ins I32Attr:$value);
-    let results = (outs I32:$result);
-
-    let assemblyFormat = [{
-        $value attr-dict `:` type($result)
-    }];
-    let builders = [
-        OpBuilder<(ins "int32_t":$value)>
-    ];
-}
-
-
-def funcyConstI8Op : funcyConstOp<"const_i8">{
-    let summary = "i8 literal";
-
-    let arguments = (ins I8Attr:$value);
-    let results = (outs I8:$result);
-
-    let assemblyFormat = [{
-        $value attr-dict `:` type($result)
-    }];
-    let builders = [
-        OpBuilder<(ins "int8_t":$value)>
-    ];
-}
-
-def funcyConstF64Op : funcyConstOp<"const_f64">{
-    let summary = "f64 literal";
-
-    let arguments = (ins F64Attr:$value);
-    let results = (outs F64:$result);
-
-    let assemblyFormat = [{
-        $value attr-dict `:` type($result)
-    }];
-    let builders = [
-        OpBuilder<(ins "double":$value)>
-    ];
-}
-
-def funcyConstF32Op : funcyConstOp<"const_f32">{
-    let summary = "f32 literal";
-
-    let arguments = (ins F32Attr:$value);
-    let results = (outs F32:$result);
-
-    let assemblyFormat = [{
-        $value attr-dict `:` type($result)
-    }];
-    let builders = [
-        OpBuilder<(ins "float":$value)>
-    ];
-}
-
-// We operate on bool in MLIR/LLVM this is i1
-def funcyConstBoolOp : funcyConstOp<"const_bool">{
-    let summary = "bool literal";
-
-    let arguments = (ins I1Attr:$value);
-    let results = (outs I1:$result);
-
-    let assemblyFormat = [{
-        $value attr-dict `:` type($result)
-    }];
-    let builders = [
-        OpBuilder<(ins "bool":$value)>
-    ];
-}
-
+// Scalar literals are emitted as arith.constant
 
 // Constant operations for custom types
 def funcyUnitOp : funcyConstOp<"unit"> {
@@ -143,9 +54,9 @@ class funcyUnaryOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
     let arguments = (ins AnyType:$arg);
     let results = (outs AnyType:$result);
 
-    let builders = [
-        OpBuilder<(ins "::mlir::Value":$arg)>,
-    ];
+    let assemblyFormat = [{
+        $arg attr-dict `:` functional-type($arg, $result)
+    }];
 }
 
 def funcyTransposeOp : funcyUnaryOp<"transpose">{
@@ -167,13 +78,6 @@ def funcyPermuteOp : funcyUnaryOp<"permute">{
         $arg `,` $permutation attr-dict `:` functional-type($arg, $result)
     }];
 
-    // We require front to provide this as additional builtin specialization info
-    let builders = [
-        OpBuilder<(ins
-            "::mlir::Value":$arg,
-            "::llvm::ArrayRef<int64_t>":$permutation
-        )>,
-    ];
 }
 
 def funcyReshapeOp : funcyUnaryOp<"reshape">{
@@ -189,12 +93,6 @@ def funcyReshapeOp : funcyUnaryOp<"reshape">{
         $arg `,` $shape attr-dict `:` functional-type($arg, $result)
     }];
 
-    let builders = [
-        OpBuilder<(ins
-            "::mlir::Value":$arg,
-            "::llvm::ArrayRef<int64_t>":$shape
-        )>,
-    ];
 }
 
 def funcyCastOp : funcyUnaryOp<"cast">{
@@ -210,12 +108,6 @@ def funcyCastOp : funcyUnaryOp<"cast">{
         $arg `,` $targetType attr-dict `:` functional-type($arg, $result)
     }];
 
-    let builders = [
-        OpBuilder<(ins
-            "::mlir::Value":$arg,
-            "::mlir::Type":$targetType
-        )>,
-    ];
 }
 
 // Binary operations
@@ -226,17 +118,10 @@ class funcyBinOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
     let arguments = (ins AnyType:$lhs, AnyType:$rhs);
     let results = (outs AnyType:$result);
 
-    let builders = [
-        OpBuilder<
-            (ins "::mlir::Type":$retType, "::mlir::Value":$lhs, "::mlir::Value":$rhs),
-            [{
-                // When passing variables to tbl-gened builders do not use "$"
-                // Here we use normal builder overload
-                // build : builder, state, type, opereands..., attributes
-                build($_builder, $_state, retType, lhs, rhs);
-            }]
-        >,
-    ];
+    let assemblyFormat = [{
+        $lhs `,` $rhs attr-dict `:` functional-type(operands, results)
+    }];
+
 }
 
 // Basic arithmetic
@@ -308,7 +193,11 @@ def funcyClosureCreateOp : funcyOp<
     [Pure, DeclareOpInterfaceMethods<SymbolUserOpInterface>]
 >{
     let summary = "Create a closure";
-    let description = "Partially applies the referenced global callable to the captured values.";
+    let description = [{
+        Partially applies the referenced global function to the captured
+        values. The result signature holds the remaining arguments. With no
+        captures this is a plain function value.
+    }];
 
     let arguments = (ins
         FlatSymbolRefAttr:$callable,
@@ -322,17 +211,9 @@ def funcyClosureCreateOp : funcyOp<
     let assemblyFormat = [{
         $callable `(` $captures `)` attr-dict `:` functional-type($captures, $result)
     }];
-
-    let builders = [
-        OpBuilder<(ins
-            "::mlir::func::FuncOp":$callable,
-            "::llvm::ArrayRef<mlir::Value>":$captures
-        )>
-    ];
 }
 
 // Not pure as callable may error
-// Can be formed with generic builder
 def funcyClosureAppOp : funcyOp<"closure_app">{
     let summary = "Apply a closure";
     let description = "Calls a closure with the remaining arguments.";
@@ -349,30 +230,130 @@ def funcyClosureAppOp : funcyOp<"closure_app">{
     let assemblyFormat = [{
         $closure `(` $args `)` attr-dict `:` type($closure) `,` functional-type($args, $result)
     }];
+
+    let hasVerifier = 1;
 }
 
-def funcyPackOp : funcyOp<"pack">{
-    let summary = "";
-    let description = "";
+def funcyPackOp : funcyOp<"pack", [Pure]>{
+    let summary = "Construct a tagged value";
+    let description = [{
+        Packs the operands together with a constructor tag into an opaque
+        !funcy.pack value.
+    }];
 
     let arguments = (ins
-        StrAttr:$tag,
-        Variadic<AnyType>:$args
+        I64Attr:$tag,
+        Variadic<AnyType>:$fields
     );
 
     let results = (outs
-        Variadic<AnyType>:$result
+        funcyPackType:$result
     );
 
     let assemblyFormat = [{
-        $tag `(` $args `)` attr-dict `,` type($args) `->` type($result)
+        $tag `(` $fields `)` attr-dict `:` functional-type($fields, $result)
+    }];
+}
+
+def funcyMatchOp : funcyOp<"match", [RecursiveMemoryEffects]>{
+    let summary = "Destructure a tagged value";
+    let description = [{
+        Selects the alternative whose tag equals the scrutinee's tag. Region i
+        belongs to tags[i]; its entry block arguments are the unpacked fields.
+        Each region ends with funcy.yield of the result. A tag without an
+        alternative is a runtime error.
     }];
 
-    let builders = [
-        OpBuilder<(ins
-            "::llvm::StringRef":$tag,
-            "::llvm::ArrayRef<::mlir::Value>":$args
-        )>,
-    ];
+    let arguments = (ins
+        funcyPackType:$scrutinee,
+        DenseI64ArrayAttr:$tags
+    );
+
+    let results = (outs
+        AnyType:$result
+    );
+
+    let regions = (region VariadicRegion<SizedRegion<1>>:$alts);
+
+    let assemblyFormat = [{
+        $scrutinee `tags` $tags attr-dict `:` type($result) $alts
+    }];
+
+    let hasVerifier = 1;
+}
+
+// Constant applicative forms - top level values evaluated at most once
+def funcyCafOp : funcyOp<"caf", [Symbol, IsolatedFromAbove]>{
+    let summary = "Constant applicative form";
+    let description = [{
+        A global value defined by its body. The body is evaluated on first
+        use and then shared. Read with funcy.caf_ref.
+    }];
+
+    let arguments = (ins
+        SymbolNameAttr:$sym_name,
+        TypeAttr:$type
+    );
+
+    let regions = (region SizedRegion<1>:$body);
+
+    let assemblyFormat = [{
+        $sym_name `:` $type attr-dict-with-keyword $body
+    }];
+
+    let hasVerifier = 1;
+}
+
+def funcyCafRefOp : funcyOp<
+    "caf_ref",
+    [Pure, DeclareOpInterfaceMethods<SymbolUserOpInterface>]
+>{
+    let summary = "Read a CAF";
+
+    let arguments = (ins
+        FlatSymbolRefAttr:$caf
+    );
+
+    let results = (outs
+        AnyType:$result
+    );
+
+    let assemblyFormat = [{
+        $caf attr-dict `:` type($result)
+    }];
+}
+
+def funcyYieldOp : funcyOp<
+    "yield",
+    [Pure, Terminator, ReturnLike, ParentOneOf<["funcyCafOp", "funcyMatchOp"]>]
+>{
+    let summary = "Yield the value of a CAF body or match alternative";
+
+    let arguments = (ins
+        AnyType:$value
+    );
+
+    let assemblyFormat = [{
+        $value attr-dict `:` type($value)
+    }];
+}
+
+// IO builtins. Effects are ordered by the !funcy.world SSA chain,
+// the MemWrite effect keeps them from being removed or reordered.
+def funcyPutCharOp : funcyOp<"putchar", [MemoryEffects<[MemWrite]>]>{
+    let summary = "Write a character to stdout";
+
+    let arguments = (ins
+        funcyWorldType:$world,
+        I8:$value
+    );
+
+    let results = (outs
+        funcyWorldType:$result
+    );
+
+    let assemblyFormat = [{
+        $world `,` $value attr-dict
+    }];
 }
 #endif

@@ -25,6 +25,16 @@ def funcyWorldType : funcyType<"World", "world">{
     }];
 }
 
+// Packed values are opaque: HIR has no ADT declarations. The tag is
+// an attribute on funcy.pack / funcy.match and the field types come
+// from the pack operands and the match block arguments.
+def funcyPackType : funcyType<"Pack", "pack">{
+    let summary = "Opaque tagged value";
+    let description = [{
+        Value constructed by funcy.pack and destructured by funcy.match.
+    }];
+}
+
 def funcyErrorType : funcyType<"Error", "error"> {
     let summary = "Error type";
     let description = [{
