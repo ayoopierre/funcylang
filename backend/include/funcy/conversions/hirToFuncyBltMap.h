@@ -1,0 +1,27 @@
+#ifndef HIR_BLT
+#error "This is a X-macro, define HIR_BLT(BltOp) before using this file.
+#endif
+HIR_BLT(funcyConstI64Op)
+HIR_BLT(funcyConstI32Op)
+HIR_BLT(funcyConstI8Op)
+HIR_BLT(funcyConstF64Op)
+HIR_BLT(funcyConstF32Op)
+HIR_BLT(funcyConstBoolOp)
+HIR_BLT(funcyUnitOp)
+HIR_BLT(funcyWorldOp)
+HIR_BLT(funcyErrorOp)
+HIR_BLT(funcyTransposeOp)
+HIR_BLT(funcyPermuteOp)
+HIR_BLT(funcyReshapeOp)
+HIR_BLT(funcyCastOp)
+HIR_BLT(funcyAddOp)
+HIR_BLT(funcySubOp)
+HIR_BLT(funcyMulOp)
+HIR_BLT(funcyDivOp)
+HIR_BLT(funcyAndOp)
+HIR_BLT(funcyOrOp)
+HIR_BLT(funcyMaxOp)
+HIR_BLT(funcyMinOp)
+HIR_BLT(funcyEqOp)
+HIR_BLT(funcyHadamardProdOp)
+#undef HIR_BLT

@@ -59,6 +59,11 @@ public:
   ::llvm::FailureOr<::mlir::Value> visit_impl(const hir::C &e);
 #include <funcy/hir/hirExprs.h>
 
+#define HIR_BLT(C)                                                             \
+  ::llvm::FailureOr<::mlir::Value> hirBltTo_##C(                               \
+      const std::vector<Ptr<hir::Expr>> &args);
+#include <funcy/conversions/hirToFuncyBltMap.h>
+
 private:
   ::mlir::Type fromHirType(const hir::Type &type) {
     switch (type.getKind()) {
@@ -100,6 +105,20 @@ private:
     llvm_unreachable("Unknown HIR type");
   }
 
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>>
+  toMlirValue(const std::vector<Ptr<hir::Expr>> &vs) {
+    auto mapped = ::llvm::map_to_vector(
+        vs, [&](const Ptr<hir::Expr> &v) { return visit(*v); });
+
+    if (::llvm::any_of(mapped, [](const ::llvm::FailureOr<::mlir::Value> &r) {
+          return ::llvm::failed(r);
+        }))
+      return ::llvm::LogicalResult::failure();
+
+    return ::llvm::map_to_vector(
+        mapped, [](const ::llvm::FailureOr<::mlir::Value> &v) { return *v; });
+  }
+
   ::mlir::LogicalResult importFunc(const hir::FuncDef &func) {
     const auto &args = func.getArgs();
     const auto &ret = func.getRetType();
@@ -107,13 +126,14 @@ private:
     const auto &body = func.getBody();
 
     ::mlir::Type mlirRet = fromHirType(ret);
-    ::llvm::SmallVector<::mlir::Type> mlirArgs(args.size());
+    ::llvm::SmallVector<::mlir::Type> mlirArgs;
+    mlirArgs.reserve(args.size());
 
     for (const auto &arg : args)
       mlirArgs.push_back(fromHirType(*arg.type));
 
     auto functionOp = ::mlir::func::FuncOp::create(
-        builder.getUnknownLoc(), name,
+        builder, builder.getUnknownLoc(), name,
         ::mlir::FunctionType::get(&ctx, mlirArgs, mlirRet));
 
     ::mlir::Block *functionBody = functionOp.addEntryBlock();
@@ -130,11 +150,9 @@ private:
         return ::mlir::emitError(builder.getUnknownLoc());
       }
 
-      /* We have expression assosiated ::mlir::Value - emit builtin return */
-      auto returnOp = ::mlir::func::ReturnOp::create(
-          builder, builder.getUnknownLoc(), {*ret});
-
-      // returnOp->setOperands( { *ret });
+      /* We have expression assosiated ::mlir::Value - emit builtin return (dont
+       * need instance later) */
+      ::mlir::func::ReturnOp::create(builder, builder.getUnknownLoc(), {*ret});
     }
 
     return ::mlir::LogicalResult::success();
@@ -156,6 +174,14 @@ private:
   ::llvm::FailureOr<::mlir::Value>
   handleFunctionApplication(const hir::FuncRefExpr &funcRefExpr,
                             const std::vector<Ptr<hir::Expr>> &args);
+
+  ::llvm::FailureOr<::mlir::Value>
+  handleBuiltinApplication(const hir::BltRefExpr &funcRefExpr,
+                           const std::vector<Ptr<hir::Expr>> &args);
+
+  ::llvm::FailureOr<::mlir::Value>
+  handleClosureApplication(const hir::LocRefExpr &locRefExpr,
+                           const std::vector<Ptr<hir::Expr>> &args);
 
   ::mlir::MLIRContext &ctx;
   ::mlir::OpBuilder builder;
@@ -201,24 +227,69 @@ HirImporter::visit_impl(const hir::LocRefExpr &locRefExpr) {
     const hir::FuncRefExpr &funcRefExpr,
     const std::vector<Ptr<hir::Expr>> &args) {
   /*
-    Handle closure and function call paths
+    Handle closure and function call paths. We omit type assertions
+    since it should already be done.
   */
   const auto &funcType =
       static_cast<const hir::FuncType &>(funcRefExpr.getType());
+  const auto &mlirSigType = fromHirType(funcRefExpr.getType());
+  const ::mlir::FunctionType &mlirFuncType =
+      static_cast<const ::mlir::FunctionType &>(mlirSigType);
+
+  auto mappedArgs = toMlirValue(args);
+
+  if (::llvm::failed(mappedArgs))
+    return llvm::LogicalResult::failure();
 
   if (args.size() != funcType.getArgTypes().size()) {
-    /* Handle creation of a closure object */
-    llvm_unreachable("Closure objects not implemented");
+    /*
+      Handle creation of a closure object. We need to
+      match already bound variables adn remove them from
+      the arg list.
+    */
+
+    auto closureObj = funcyd::funcyClosureCreateOp::create(
+        builder, builder.getUnknownLoc(),
+        {funcyd::ClosureType::get(&ctx, mlirFuncType)}, *mappedArgs,
+        {::mlir::FlatSymbolRefAttr::get(
+            builder.getStringAttr(funcRefExpr.getFuncName()))});
+
+    return *closureObj->getResults().begin();
   } else {
     /* Handle saturated call */
-    ::mlir::func::CallOp::create(
+    auto callOp = ::mlir::func::CallOp::create(
         builder, builder.getUnknownLoc(), funcRefExpr.getFuncName(),
-        {fromHirType(funcType.getRetType())},
-        ::llvm::map_to_vector(
-            args, [&](const Ptr<hir::Expr> &expr) { return *visit(*expr); }));
-  }
+        {fromHirType(funcType.getRetType())}, *mappedArgs);
 
-  llvm_unreachable("Like how?");
+    return *callOp->getResults().begin();
+  }
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::handleBuiltinApplication(const hir::BltRefExpr &funcRefExpr,
+                                      const std::vector<Ptr<hir::Expr>> &args) {
+  /*
+    We do hold assumption on saturated builtin calls. We essentially
+    need mapping between builtin names and their implementations. We may use X
+    macro based solution to dynamically create string based dispatch to lowering
+    routines. We may use same X macro method for declarations.
+  */
+  using BltHandler = ::llvm::FailureOr<::mlir::Value> (HirImporter::*)(
+      const std::vector<Ptr<hir::Expr>> &);
+  BltHandler handler =
+      ::llvm::StringSwitch<BltHandler>(funcRefExpr.getBltName())
+#define HIR_BLT(C) .Case(#C, &HirImporter::hirBltTo_##C)
+#include <funcy/conversions/hirToFuncyBltMap.h>
+          .Default(nullptr);
+  if (!handler)
+    return ::llvm::LogicalResult::failure();
+  return (this->*handler)(args); // or std::invoke(h, this, args)
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::handleClosureApplication(const hir::LocRefExpr &locRefExpr,
+                                      const std::vector<Ptr<hir::Expr>> &args) {
+  llvm_unreachable("tmp");
 }
 
 ::llvm::FailureOr<::mlir::Value>
@@ -227,14 +298,24 @@ HirImporter::visit_impl(const hir::AppExpr &appExpr) {
     Implementation may have couple paths. First based on:
     1. Is this a starurated or partial application?
     2. Do we apply a builtin or actual function?
+    3. If refrenced callable is a loc expression,
+    it has to be application to a closure.
+    The question that may remain is that, why would we even
+    need saturated call of a builtin? Type infernece shall
+    work anyway.
   */
   const auto &funcRef = appExpr.getFunc();
+  const auto &args = appExpr.getArgs();
   switch (funcRef->getKind()) {
   case hir::Expr::Kind::Func:
     return handleFunctionApplication(
-        static_cast<const hir::FuncRefExpr &>(*funcRef), appExpr.getArgs());
+        static_cast<const hir::FuncRefExpr &>(*funcRef), args);
   case hir::Expr::Kind::Blt:
-    return ::llvm::LogicalResult::failure();
+    return handleBuiltinApplication(
+        static_cast<const hir::BltRefExpr &>(*funcRef), args);
+  case hir::Expr::Kind::Loc:
+    return handleClosureApplication(
+        static_cast<const hir::LocRefExpr &>(*funcRef), args);
   default:
     break;
   }
@@ -272,4 +353,10 @@ HirImporter::visit_impl(const hir::CharExpr &charExpr) {
   llvm_unreachable("not implemented");
 }
 
+#define HIR_BLT(C)                                                             \
+  ::llvm::FailureOr<::mlir::Value> HirImporter::hirBltTo_##C(                  \
+      const std::vector<Ptr<hir::Expr>> &args) {                               \
+    llvm_unreachable("not implemented");                                       \
+  }
+#include <funcy/conversions/hirToFuncyBltMap.h>
 } // namespace funcy
