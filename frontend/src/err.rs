@@ -121,6 +121,7 @@ pub enum CompileError {
     CtrNotFound(Loc, String),
     PatArity(Loc, usize),
     PatRefut(Loc),
+    PatNotCtr(Loc),
 
     LocalNotFound(Loc, String),
 
@@ -250,7 +251,11 @@ impl std::fmt::Display for CompileError {
                 write!(f, "{}", loc)
             }
             CompileError::PatRefut(loc) => {
-                writeln!(f, "{}", "type error: not an irrefutable pattern".red())?;
+                writeln!(f, "{}", "parse error: refutable pattern".red())?;
+                write!(f, "{}", loc)
+            }
+            CompileError::PatNotCtr(loc) => {
+                writeln!(f, "{}", "parse error: not a constructor pattern".red())?;
                 write!(f, "{}", loc)
             }
             CompileError::LocalNotFound(loc, name) => {
