@@ -171,6 +171,8 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<(), 
     ctx.load_funcs(prog)?;
     ctx.load_methods(prog)?;
 
+    ctx.transform_lets();
+
     if pkinds {
         for (name, typdecl) in ctx.types.iter() {
             eprintln!("{} :: {}", name, typdecl.kind);
@@ -187,6 +189,10 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<(), 
         for (name, typ) in ctx.functypes.iter() {
             eprintln!("{} :: {}", name, typ.as_ref().unwrap());
         }
+    }
+
+    for (_, func) in ctx.funcs.iter() {
+        println!("{:?}", func.body);
     }
 
     Ok(())
@@ -763,10 +769,13 @@ impl Context {
                 let mut newalts = Vec::new();
                 for (pat, alt) in alts.iter() {
                     let mut num = 0;
-                    let pat = self.load_pat(pat, &mut num, false)?;
+                    let newpat = self.load_pat(pat, &mut num, false)?;
+                    if let Pat::Lcl(_) = &newpat {
+                        return Err(CompileError::PatNotCtr(pat.loc));
+                    }
                     let alt = self.load_expr(alt)?;
                     self.lclstack_pop(num);
-                    newalts.push((pat, alt));
+                    newalts.push((newpat, alt));
                 }
                 Ok(Expr::Match(scrut, newalts))
             }
@@ -1208,6 +1217,12 @@ impl Context {
         Ok(Type { base, args })
     }
 
+    fn transform_lets(&mut self) {
+        for (_, func) in self.funcs.iter_mut() {
+            func.body.transform_lets();
+        }
+    }
+
     fn varmap_add(&mut self, ident: &ast::Ident) -> Result<(TypeVar, Kind), CompileError> {
         let var = self.next_typevar();
         let kind = Kind::Var(self.next_kindvar());
@@ -1565,6 +1580,27 @@ impl Type {
         } else {
             map.insert(var, typ.clone());
             true
+        }
+    }
+}
+
+impl Expr {
+    fn transform_lets(&mut self) {
+        if let Expr::Let(pat, _, _) = self {
+            match pat {
+                Pat::Lcl(lcl) => {
+                    if lcl.is_none() {
+                        println!("none");
+                    }
+                }
+                _ => {
+                    if let Expr::Let(pat, bind, body) = std::mem::replace(self, Expr::Error) {
+                        *self = Expr::Match(bind, vec![(pat, *body)]);
+                    } else {
+                        unreachable!();
+                    }
+                }
+            }
         }
     }
 }
