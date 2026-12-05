@@ -1,0 +1,3 @@
+// Type-prefixed names were replaced by overloaded ones (docs/technical/builtins.md).
+// RUN: not funcy-import %S/Inputs/legacy-name.hir 2>&1 | FileCheck %s
+// CHECK: unknown builtin 'intadd'

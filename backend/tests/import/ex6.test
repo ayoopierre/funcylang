@@ -1,0 +1,42 @@
+// Tensor builtins: element-wise, matmul, transpose, reshape, cast, slice,
+// map and fold (function arguments become closures).
+// RUN: funcy-import %examples/ex6.hir | FileCheck %s
+
+// CHECK-LABEL: func.func @ew
+// CHECK-DAG:     funcy.add %{{.*}}, %{{.*}} : (tensor<2x3xf32>, tensor<2x3xf32>) -> tensor<2x3xf32>
+// CHECK-DAG:     funcy.sub %{{.*}}, %{{.*}} : (tensor<2x3xf32>, tensor<2x3xf32>) -> tensor<2x3xf32>
+// CHECK-DAG:     funcy.hadamard_prod %{{.*}}, %{{.*}} : (tensor<2x3xf32>, tensor<2x3xf32>) -> tensor<2x3xf32>
+// CHECK-DAG:     funcy.div %{{.*}}, %{{.*}} : (tensor<2x3xf32>, tensor<2x3xf32>) -> tensor<2x3xf32>
+// CHECK-DAG:     funcy.gt %{{.*}}, %{{.*}} : (tensor<2x3xf32>, tensor<2x3xf32>) -> tensor<2x3xi1>
+
+// CHECK-LABEL: func.func @mm
+// CHECK:         funcy.matmul %{{.*}}, %{{.*}} : (tensor<2x3xf32>, tensor<3x4xf32>) -> tensor<2x4xf32>
+
+// CHECK-LABEL: func.func @dot
+// CHECK:         funcy.matmul %{{.*}}, %{{.*}} : (tensor<3xf32>, tensor<3xf32>) -> tensor<f32>
+
+// CHECK-LABEL: func.func @tr
+// CHECK:         funcy.transpose %{{.*}} : (tensor<2x3xf32>) -> tensor<3x2xf32>
+
+// CHECK-LABEL: func.func @rs
+// CHECK:         funcy.reshape %{{.*}}, [6] : (tensor<2x3xf32>) -> tensor<6xf32>
+
+// CHECK-LABEL: func.func @cv
+// CHECK:         funcy.cast %{{.*}}, tensor<2x3xf64> : (tensor<2x3xf32>) -> tensor<2x3xf64>
+
+// CHECK-LABEL: func.func @sl
+// CHECK-SAME:    (%[[T:.*]]: tensor<4x4xf32> {{.*}}, %[[I:.*]]: i32 {{.*}}, %[[J:.*]]: i32
+// CHECK:         funcy.slice %[[T]][%[[I]], %[[J]]] : (tensor<4x4xf32>, i32, i32) -> tensor<2x2xf32>
+
+// CHECK-LABEL: func.func @mapSq
+// CHECK:         %[[F:.*]] = funcy.closure_create @square() : () -> !funcy.closure<(f32) -> f32>
+// CHECK:         funcy.map %[[F]], %{{.*}} : (!funcy.closure<(f32) -> f32>, tensor<2x3xf32>) -> tensor<2x3xf32>
+
+// CHECK-LABEL: func.func @mapScale
+// CHECK-SAME:    (%[[K:[^:]*]]: f32
+// CHECK:         %[[F:.*]] = funcy.closure_create @scale(%[[K]]) : (f32) -> !funcy.closure<(f32) -> f32>
+// CHECK:         funcy.map %[[F]], %{{.*}}
+
+// CHECK-LABEL: func.func @total
+// CHECK:         %[[F:.*]] = funcy.closure_create @plus() : () -> !funcy.closure<(f32, f32) -> f32>
+// CHECK:         funcy.fold %[[F]], %{{.*}}, %{{.*}} : (!funcy.closure<(f32, f32) -> f32>, f32, tensor<2x3xf32>) -> f32

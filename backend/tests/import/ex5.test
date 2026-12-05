@@ -1,0 +1,34 @@
+// Scalar builtins: arithmetic, comparison, logic, cast.
+// RUN: funcy-import %examples/ex5.hir | FileCheck %s
+
+// CHECK-LABEL: func.func @arith
+// CHECK-DAG:     funcy.add %{{.*}}, %{{.*}} : (i32, i32) -> i32
+// CHECK-DAG:     funcy.sub %{{.*}}, %{{.*}} : (i32, i32) -> i32
+// CHECK-DAG:     funcy.mul %{{.*}}, %{{.*}} : (i32, i32) -> i32
+// CHECK-DAG:     funcy.div %{{.*}}, %{{.*}} : (i32, i32) -> i32
+// CHECK-DAG:     funcy.rem %{{.*}}, %{{.*}} : (i32, i32) -> i32
+// CHECK-DAG:     funcy.neg %{{.*}} : (i32) -> i32
+// CHECK-DAG:     funcy.min %{{.*}}, %{{.*}} : (i32, i32) -> i32
+// CHECK-DAG:     funcy.max %{{.*}}, %{{.*}} : (i32, i32) -> i32
+
+// CHECK-LABEL: func.func @farith
+// CHECK-DAG:     funcy.add %{{.*}}, %{{.*}} : (f64, f64) -> f64
+// CHECK-DAG:     funcy.mul %{{.*}}, %{{.*}} : (f64, f64) -> f64
+// CHECK-DAG:     funcy.div %{{.*}}, %{{.*}} : (f64, f64) -> f64
+// CHECK-DAG:     funcy.neg %{{.*}} : (f64) -> f64
+
+// CHECK-LABEL: func.func @cmp
+// CHECK-DAG:     funcy.lt %{{.*}}, %{{.*}} : (i32, i32) -> i1
+// CHECK-DAG:     funcy.le %{{.*}}, %{{.*}} : (i32, i32) -> i1
+// CHECK-DAG:     funcy.gt %{{.*}}, %{{.*}} : (i32, i32) -> i1
+// CHECK-DAG:     funcy.ge %{{.*}}, %{{.*}} : (i32, i32) -> i1
+// CHECK-DAG:     funcy.ne %{{.*}}, %{{.*}} : (i32, i32) -> i1
+// CHECK-DAG:     funcy.and %{{.*}}, %{{.*}} : (i1, i1) -> i1
+// CHECK-DAG:     funcy.not %{{.*}} : (i1) -> i1
+// CHECK-DAG:     funcy.or %{{.*}}, %{{.*}} : (i1, i1) -> i1
+
+// CHECK-LABEL: func.func @sameChar
+// CHECK:         funcy.eq %{{.*}}, %{{.*}} : (i8, i8) -> i1
+
+// CHECK-LABEL: func.func @toF64
+// CHECK:         funcy.cast %{{.*}}, f64 : (i32) -> f64

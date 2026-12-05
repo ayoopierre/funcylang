@@ -49,7 +49,7 @@
                                     "args": [{ "name": "i32" }, { "name": "i32" }],
                                     "ret": { "name": "i32" }
                                 },
-                                "name": "intadd"
+                                "name": "add"
                             },
                             "args": [
                                 { "expr": "loc", "type": { "name": "i32" }, "loc": 2 },

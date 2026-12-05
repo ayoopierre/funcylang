@@ -116,7 +116,7 @@ A reference to a CAF with the given name.
 ## *blt*
 A reference to a compiler built-in function with the given name. Can only appear as the left side of an *app* expression with the number of arguments matching its arity.
 
-**Typing:** the `function` type of **this particular use** of the builtin, eg. `intadd` has `{ "name": "function", "args": [i32, i32], "ret": i32 }`. This selects the op and resolves overloaded builtins (eg. `add` on scalars versus tensors).
+**Typing:** the `function` type of **this particular use** of the builtin, eg. `add` on integers has `{ "name": "function", "args": [i32, i32], "ret": i32 }`. This selects the op and resolves overloaded builtins (eg. `add` on scalars versus tensors). The builtin names are listed in [`builtins.md`](builtins.md).
 ```json
 {
 	"expr": "blt",
@@ -295,7 +295,7 @@ The frontend guarantees the following. The backend does not check them again:
 - For a given tag, the field types used when packing match the `binds` types used when unpacking.
 # Examples
 ## Adding two integers
-A function that adds two integers using the compiler builtin `intadd`.
+A function that adds two integers using the compiler builtin `add`.
 ```json
 {
     "funcs": [
@@ -316,7 +316,7 @@ A function that adds two integers using the compiler builtin `intadd`.
                         "args": [{ "name": "i32" }, { "name": "i32" }],
                         "ret": { "name": "i32" }
                     },
-                    "name": "intadd"
+                    "name": "add"
                 },
                 "args": [
                     { "expr": "loc", "type": { "name": "i32" }, "loc": 0 },

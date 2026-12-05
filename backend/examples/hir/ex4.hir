@@ -20,7 +20,7 @@
                             "args": [{ "name": "i32" }, { "name": "i32" }],
                             "ret": { "name": "i1" }
                         },
-                        "name": "inteq"
+                        "name": "eq"
                     },
                     "args": [
                         { "expr": "loc", "type": { "name": "i32" }, "loc": 1 },
@@ -38,7 +38,7 @@
                             "args": [{ "name": "i32" }, { "name": "i32" }],
                             "ret": { "name": "i32" }
                         },
-                        "name": "intdiv"
+                        "name": "div"
                     },
                     "args": [
                         { "expr": "loc", "type": { "name": "i32" }, "loc": 0 },
@@ -64,7 +64,7 @@
                             "args": [{ "name": "i32" }, { "name": "i32" }],
                             "ret": { "name": "i1" }
                         },
-                        "name": "inteq"
+                        "name": "eq"
                     },
                     "args": [
                         { "expr": "loc", "type": { "name": "i32" }, "loc": 2 },
@@ -89,7 +89,7 @@
                         "args": [{ "name": "i8" }, { "name": "i8" }],
                         "ret": { "name": "i1" }
                     },
-                    "name": "chareq"
+                    "name": "eq"
                 },
                 "args": [
                     { "expr": "loc", "type": { "name": "i8" }, "loc": 3 },

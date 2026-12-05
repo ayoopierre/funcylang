@@ -257,16 +257,22 @@ private:
   ::llvm::FailureOr<::mlir::Value>
   handleClosureApplication(const hir::Expr &callee, const hir::AppExpr &app);
 
+  /* Visit the builtin operands, checking the saturated arity first */
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>>
+  visitOperands(const hir::AppExpr &app, size_t arity) {
+    if (app.getArgs().size() != arity)
+      return ::mlir::emitError(loc(app))
+             << "builtin expects " << arity << " operands, got "
+             << app.getArgs().size();
+    return visitAll(app.getArgs());
+  }
+
   template <class OpT>
   ::llvm::FailureOr<::mlir::Value> emitUnary(const hir::AppExpr &app) {
     ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
-        visitAll(app.getArgs());
+        visitOperands(app, 1);
     if (::mlir::failed(ops))
       return ::mlir::failure();
-    if (ops->size() != 1)
-      return ::mlir::emitError(loc(app))
-             << "expected 1 operand, got " << ops->size();
-
     return OpT::create(builder, loc(app), fromHirType(app.getType()), (*ops)[0])
         .getResult();
   }
@@ -274,13 +280,9 @@ private:
   template <class OpT>
   ::llvm::FailureOr<::mlir::Value> emitBinary(const hir::AppExpr &app) {
     ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
-        visitAll(app.getArgs());
+        visitOperands(app, 2);
     if (::mlir::failed(ops))
       return ::mlir::failure();
-    if (ops->size() != 2)
-      return ::mlir::emitError(loc(app))
-             << "expected 2 operands, got " << ops->size();
-
     return OpT::create(builder, loc(app), fromHirType(app.getType()), (*ops)[0],
                        (*ops)[1])
         .getResult();
@@ -474,16 +476,83 @@ HirImporter::handleClosureApplication(const hir::Expr &callee,
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::hirBlt_PutChar(const hir::AppExpr &app) {
   ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
-      visitAll(app.getArgs());
+      visitOperands(app, 2);
   if (::mlir::failed(ops))
     return ::mlir::failure();
-  if (ops->size() != 2)
-    return ::mlir::emitError(loc(app))
-           << "putchar expects 2 operands, got " << ops->size();
-
   return funcyd::funcyPutCharOp::create(builder, loc(app),
                                         fromHirType(app.getType()), (*ops)[0],
                                         (*ops)[1])
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::hirBlt_Cast(const hir::AppExpr &app) {
+  /* The cast target is the result type of this use */
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
+      visitOperands(app, 1);
+  if (::mlir::failed(ops))
+    return ::mlir::failure();
+  ::mlir::Type resultType = fromHirType(app.getType());
+  return funcyd::funcyCastOp::create(builder, loc(app), resultType, (*ops)[0],
+                                     ::mlir::TypeAttr::get(resultType))
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::hirBlt_Reshape(const hir::AppExpr &app) {
+  /* The target shape is the shape of the result type */
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
+      visitOperands(app, 1);
+  if (::mlir::failed(ops))
+    return ::mlir::failure();
+  auto resultType =
+      ::llvm::dyn_cast<::mlir::RankedTensorType>(fromHirType(app.getType()));
+  if (!resultType)
+    return ::mlir::emitError(loc(app)) << "reshape must produce a tensor";
+  return funcyd::funcyReshapeOp::create(
+             builder, loc(app), resultType, (*ops)[0],
+             builder.getDenseI64ArrayAttr(resultType.getShape()))
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::hirBlt_Slice(const hir::AppExpr &app) {
+  /* slice t o0 .. on-1 : one offset per dimension, sizes from the result */
+  if (app.getArgs().empty())
+    return ::mlir::emitError(loc(app)) << "slice expects a tensor operand";
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
+      visitAll(app.getArgs());
+  if (::mlir::failed(ops))
+    return ::mlir::failure();
+  return funcyd::funcySliceOp::create(
+             builder, loc(app), fromHirType(app.getType()), ops->front(),
+             ::mlir::ValueRange(*ops).drop_front())
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::hirBlt_Map(const hir::AppExpr &app) {
+  /* map f t : f is visited as a function value, ie. a closure */
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
+      visitOperands(app, 2);
+  if (::mlir::failed(ops))
+    return ::mlir::failure();
+  return funcyd::funcyMapOp::create(builder, loc(app),
+                                    fromHirType(app.getType()), (*ops)[0],
+                                    (*ops)[1])
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::hirBlt_Fold(const hir::AppExpr &app) {
+  /* fold f z t */
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
+      visitOperands(app, 3);
+  if (::mlir::failed(ops))
+    return ::mlir::failure();
+  return funcyd::funcyFoldOp::create(builder, loc(app),
+                                     fromHirType(app.getType()), (*ops)[0],
+                                     (*ops)[1], (*ops)[2])
       .getResult();
 }
 
