@@ -130,4 +130,100 @@ funcyCafRefOp::verifySymbolUses(::mlir::SymbolTableCollection &symbolTable) {
            << caf.getType();
   return ::mlir::success();
 }
+/* Builtin ops */
+
+::mlir::LogicalResult funcyMulOp::verify() {
+  if (::llvm::isa<::mlir::ShapedType>(getResult().getType()))
+    return emitOpError("is scalar only; use funcy.hadamard_prod or "
+                       "funcy.matmul for tensors");
+  return ::mlir::success();
+}
+
+::mlir::LogicalResult funcyReshapeOp::verify() {
+  auto src = ::llvm::dyn_cast<::mlir::RankedTensorType>(getArg().getType());
+  auto dst = ::llvm::dyn_cast<::mlir::RankedTensorType>(getResult().getType());
+  if (!src || !dst)
+    return emitOpError("expects ranked tensor operand and result");
+  if (src.getElementType() != dst.getElementType())
+    return emitOpError("element type must be preserved");
+  if (!src.hasStaticShape() || !dst.hasStaticShape())
+    return emitOpError("expects static shapes");
+  if (src.getNumElements() != dst.getNumElements())
+    return emitOpError("element count mismatch: ")
+           << src.getNumElements() << " vs " << dst.getNumElements();
+  if (getShape() != dst.getShape())
+    return emitOpError("shape attribute does not match the result type");
+  return ::mlir::success();
+}
+
+::mlir::LogicalResult funcyMatMulOp::verify() {
+  auto lhs = ::llvm::dyn_cast<::mlir::RankedTensorType>(getLhs().getType());
+  auto rhs = ::llvm::dyn_cast<::mlir::RankedTensorType>(getRhs().getType());
+  auto res = ::llvm::dyn_cast<::mlir::RankedTensorType>(getResult().getType());
+  if (!lhs || !rhs || !res)
+    return emitOpError("expects ranked tensor operands and result");
+  if (lhs.getRank() == 0 || rhs.getRank() == 0)
+    return emitOpError("operands must have rank >= 1");
+  if (lhs.getElementType() != rhs.getElementType() ||
+      lhs.getElementType() != res.getElementType())
+    return emitOpError("element types must match");
+  if (lhs.getShape().back() != rhs.getShape().front())
+    return emitOpError("contracted dimensions differ: ")
+           << lhs.getShape().back() << " vs " << rhs.getShape().front();
+
+  ::llvm::SmallVector<int64_t> expected(lhs.getShape().drop_back());
+  ::llvm::append_range(expected, rhs.getShape().drop_front());
+  if (::llvm::ArrayRef<int64_t>(expected) != res.getShape())
+    return emitOpError("result shape does not match the contraction of ")
+           << lhs << " and " << rhs;
+  return ::mlir::success();
+}
+
+::mlir::LogicalResult funcySliceOp::verify() {
+  auto src = ::llvm::cast<::mlir::RankedTensorType>(getSource().getType());
+  auto res = ::llvm::cast<::mlir::RankedTensorType>(getResult().getType());
+  if (static_cast<int64_t>(getOffsets().size()) != src.getRank())
+    return emitOpError("expects one offset per dimension (")
+           << src.getRank() << "), got " << getOffsets().size();
+  if (res.getRank() != src.getRank())
+    return emitOpError("result rank must equal source rank");
+  if (res.getElementType() != src.getElementType())
+    return emitOpError("element type must be preserved");
+  for (auto [s, r] : ::llvm::zip_equal(src.getShape(), res.getShape()))
+    if (!::mlir::ShapedType::isDynamic(s) && r > s)
+      return emitOpError("slice size ") << r << " exceeds dimension " << s;
+  return ::mlir::success();
+}
+
+::mlir::LogicalResult funcyMapOp::verify() {
+  ::mlir::FunctionType sig = getFn().getType().getSignature();
+  auto src = ::llvm::cast<::mlir::RankedTensorType>(getSource().getType());
+  auto res = ::llvm::cast<::mlir::RankedTensorType>(getResult().getType());
+  if (sig.getNumInputs() != 1 || sig.getNumResults() != 1)
+    return emitOpError("function must take one argument, got ") << sig;
+  if (sig.getInput(0) != src.getElementType())
+    return emitOpError("function argument ")
+           << sig.getInput(0) << " does not match element type "
+           << src.getElementType();
+  if (sig.getResult(0) != res.getElementType())
+    return emitOpError("function result ")
+           << sig.getResult(0) << " does not match result element type "
+           << res.getElementType();
+  if (src.getShape() != res.getShape())
+    return emitOpError("result shape must equal source shape");
+  return ::mlir::success();
+}
+
+::mlir::LogicalResult funcyFoldOp::verify() {
+  ::mlir::FunctionType sig = getFn().getType().getSignature();
+  auto src = ::llvm::cast<::mlir::RankedTensorType>(getSource().getType());
+  ::mlir::Type elem = src.getElementType();
+  auto expected = ::mlir::FunctionType::get(getContext(), {elem, elem}, elem);
+  if (sig != expected)
+    return emitOpError("function must have type ")
+           << expected << ", got " << sig;
+  if (getInit().getType() != elem || getResult().getType() != elem)
+    return emitOpError("init and result must have the element type ") << elem;
+  return ::mlir::success();
+}
 } // namespace funcy::funcyd

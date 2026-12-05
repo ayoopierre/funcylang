@@ -1,0 +1,994 @@
+{
+  "funcs": [
+    {
+      "name": "arith",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "S",
+          "type": {
+            "name": "i32"
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "S",
+          "type": {
+            "name": "i32"
+          }
+        }
+      ],
+      "ret": {
+        "name": "i32"
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "i32"
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "i32"
+              },
+              {
+                "name": "i32"
+              }
+            ],
+            "ret": {
+              "name": "i32"
+            }
+          },
+          "name": "max"
+        },
+        "args": [
+          {
+            "expr": "app",
+            "type": {
+              "name": "i32"
+            },
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "i32"
+                  },
+                  {
+                    "name": "i32"
+                  }
+                ],
+                "ret": {
+                  "name": "i32"
+                }
+              },
+              "name": "min"
+            },
+            "args": [
+              {
+                "expr": "app",
+                "type": {
+                  "name": "i32"
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "i32"
+                      },
+                      {
+                        "name": "i32"
+                      }
+                    ],
+                    "ret": {
+                      "name": "i32"
+                    }
+                  },
+                  "name": "add"
+                },
+                "args": [
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "loc": 0
+                  },
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "loc": 1
+                  }
+                ]
+              },
+              {
+                "expr": "app",
+                "type": {
+                  "name": "i32"
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "i32"
+                      },
+                      {
+                        "name": "i32"
+                      }
+                    ],
+                    "ret": {
+                      "name": "i32"
+                    }
+                  },
+                  "name": "sub"
+                },
+                "args": [
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "loc": 0
+                  },
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "loc": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "expr": "app",
+            "type": {
+              "name": "i32"
+            },
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "i32"
+                  }
+                ],
+                "ret": {
+                  "name": "i32"
+                }
+              },
+              "name": "neg"
+            },
+            "args": [
+              {
+                "expr": "app",
+                "type": {
+                  "name": "i32"
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "i32"
+                      },
+                      {
+                        "name": "i32"
+                      }
+                    ],
+                    "ret": {
+                      "name": "i32"
+                    }
+                  },
+                  "name": "rem"
+                },
+                "args": [
+                  {
+                    "expr": "app",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "func": {
+                      "expr": "blt",
+                      "type": {
+                        "name": "function",
+                        "args": [
+                          {
+                            "name": "i32"
+                          },
+                          {
+                            "name": "i32"
+                          }
+                        ],
+                        "ret": {
+                          "name": "i32"
+                        }
+                      },
+                      "name": "div"
+                    },
+                    "args": [
+                      {
+                        "expr": "app",
+                        "type": {
+                          "name": "i32"
+                        },
+                        "func": {
+                          "expr": "blt",
+                          "type": {
+                            "name": "function",
+                            "args": [
+                              {
+                                "name": "i32"
+                              },
+                              {
+                                "name": "i32"
+                              }
+                            ],
+                            "ret": {
+                              "name": "i32"
+                            }
+                          },
+                          "name": "mul"
+                        },
+                        "args": [
+                          {
+                            "expr": "loc",
+                            "type": {
+                              "name": "i32"
+                            },
+                            "loc": 0
+                          },
+                          {
+                            "expr": "loc",
+                            "type": {
+                              "name": "i32"
+                            },
+                            "loc": 1
+                          }
+                        ]
+                      },
+                      {
+                        "expr": "loc",
+                        "type": {
+                          "name": "i32"
+                        },
+                        "loc": 1
+                      }
+                    ]
+                  },
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "loc": 0
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "farith",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "S",
+          "type": {
+            "name": "f64"
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "S",
+          "type": {
+            "name": "f64"
+          }
+        }
+      ],
+      "ret": {
+        "name": "f64"
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "f64"
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "f64"
+              },
+              {
+                "name": "f64"
+              }
+            ],
+            "ret": {
+              "name": "f64"
+            }
+          },
+          "name": "div"
+        },
+        "args": [
+          {
+            "expr": "app",
+            "type": {
+              "name": "f64"
+            },
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "f64"
+                  },
+                  {
+                    "name": "f64"
+                  }
+                ],
+                "ret": {
+                  "name": "f64"
+                }
+              },
+              "name": "mul"
+            },
+            "args": [
+              {
+                "expr": "app",
+                "type": {
+                  "name": "f64"
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "f64"
+                      },
+                      {
+                        "name": "f64"
+                      }
+                    ],
+                    "ret": {
+                      "name": "f64"
+                    }
+                  },
+                  "name": "add"
+                },
+                "args": [
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "f64"
+                    },
+                    "loc": 0
+                  },
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "f64"
+                    },
+                    "loc": 1
+                  }
+                ]
+              },
+              {
+                "expr": "app",
+                "type": {
+                  "name": "f64"
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "f64"
+                      },
+                      {
+                        "name": "f64"
+                      }
+                    ],
+                    "ret": {
+                      "name": "f64"
+                    }
+                  },
+                  "name": "sub"
+                },
+                "args": [
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "f64"
+                    },
+                    "loc": 0
+                  },
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "f64"
+                    },
+                    "loc": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "expr": "app",
+            "type": {
+              "name": "f64"
+            },
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "f64"
+                  }
+                ],
+                "ret": {
+                  "name": "f64"
+                }
+              },
+              "name": "neg"
+            },
+            "args": [
+              {
+                "expr": "app",
+                "type": {
+                  "name": "f64"
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "f64"
+                      },
+                      {
+                        "name": "f64"
+                      }
+                    ],
+                    "ret": {
+                      "name": "f64"
+                    }
+                  },
+                  "name": "max"
+                },
+                "args": [
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "f64"
+                    },
+                    "loc": 0
+                  },
+                  {
+                    "expr": "app",
+                    "type": {
+                      "name": "f64"
+                    },
+                    "func": {
+                      "expr": "blt",
+                      "type": {
+                        "name": "function",
+                        "args": [
+                          {
+                            "name": "f64"
+                          },
+                          {
+                            "name": "f64"
+                          }
+                        ],
+                        "ret": {
+                          "name": "f64"
+                        }
+                      },
+                      "name": "min"
+                    },
+                    "args": [
+                      {
+                        "expr": "loc",
+                        "type": {
+                          "name": "f64"
+                        },
+                        "loc": 0
+                      },
+                      {
+                        "expr": "loc",
+                        "type": {
+                          "name": "f64"
+                        },
+                        "loc": 1
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "cmp",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "S",
+          "type": {
+            "name": "i32"
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "S",
+          "type": {
+            "name": "i32"
+          }
+        }
+      ],
+      "ret": {
+        "name": "i1"
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "i1"
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "i1"
+              },
+              {
+                "name": "i1"
+              }
+            ],
+            "ret": {
+              "name": "i1"
+            }
+          },
+          "name": "or"
+        },
+        "args": [
+          {
+            "expr": "app",
+            "type": {
+              "name": "i1"
+            },
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "i1"
+                  },
+                  {
+                    "name": "i1"
+                  }
+                ],
+                "ret": {
+                  "name": "i1"
+                }
+              },
+              "name": "and"
+            },
+            "args": [
+              {
+                "expr": "app",
+                "type": {
+                  "name": "i1"
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "i32"
+                      },
+                      {
+                        "name": "i32"
+                      }
+                    ],
+                    "ret": {
+                      "name": "i1"
+                    }
+                  },
+                  "name": "lt"
+                },
+                "args": [
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "loc": 0
+                  },
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "loc": 1
+                  }
+                ]
+              },
+              {
+                "expr": "app",
+                "type": {
+                  "name": "i1"
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "i32"
+                      },
+                      {
+                        "name": "i32"
+                      }
+                    ],
+                    "ret": {
+                      "name": "i1"
+                    }
+                  },
+                  "name": "le"
+                },
+                "args": [
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "loc": 0
+                  },
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "i32"
+                    },
+                    "loc": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "expr": "app",
+            "type": {
+              "name": "i1"
+            },
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "i1"
+                  }
+                ],
+                "ret": {
+                  "name": "i1"
+                }
+              },
+              "name": "not"
+            },
+            "args": [
+              {
+                "expr": "app",
+                "type": {
+                  "name": "i1"
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "i1"
+                      },
+                      {
+                        "name": "i1"
+                      }
+                    ],
+                    "ret": {
+                      "name": "i1"
+                    }
+                  },
+                  "name": "and"
+                },
+                "args": [
+                  {
+                    "expr": "app",
+                    "type": {
+                      "name": "i1"
+                    },
+                    "func": {
+                      "expr": "blt",
+                      "type": {
+                        "name": "function",
+                        "args": [
+                          {
+                            "name": "i32"
+                          },
+                          {
+                            "name": "i32"
+                          }
+                        ],
+                        "ret": {
+                          "name": "i1"
+                        }
+                      },
+                      "name": "gt"
+                    },
+                    "args": [
+                      {
+                        "expr": "loc",
+                        "type": {
+                          "name": "i32"
+                        },
+                        "loc": 0
+                      },
+                      {
+                        "expr": "loc",
+                        "type": {
+                          "name": "i32"
+                        },
+                        "loc": 1
+                      }
+                    ]
+                  },
+                  {
+                    "expr": "app",
+                    "type": {
+                      "name": "i1"
+                    },
+                    "func": {
+                      "expr": "blt",
+                      "type": {
+                        "name": "function",
+                        "args": [
+                          {
+                            "name": "i1"
+                          },
+                          {
+                            "name": "i1"
+                          }
+                        ],
+                        "ret": {
+                          "name": "i1"
+                        }
+                      },
+                      "name": "and"
+                    },
+                    "args": [
+                      {
+                        "expr": "app",
+                        "type": {
+                          "name": "i1"
+                        },
+                        "func": {
+                          "expr": "blt",
+                          "type": {
+                            "name": "function",
+                            "args": [
+                              {
+                                "name": "i32"
+                              },
+                              {
+                                "name": "i32"
+                              }
+                            ],
+                            "ret": {
+                              "name": "i1"
+                            }
+                          },
+                          "name": "ge"
+                        },
+                        "args": [
+                          {
+                            "expr": "loc",
+                            "type": {
+                              "name": "i32"
+                            },
+                            "loc": 0
+                          },
+                          {
+                            "expr": "loc",
+                            "type": {
+                              "name": "i32"
+                            },
+                            "loc": 1
+                          }
+                        ]
+                      },
+                      {
+                        "expr": "app",
+                        "type": {
+                          "name": "i1"
+                        },
+                        "func": {
+                          "expr": "blt",
+                          "type": {
+                            "name": "function",
+                            "args": [
+                              {
+                                "name": "i32"
+                              },
+                              {
+                                "name": "i32"
+                              }
+                            ],
+                            "ret": {
+                              "name": "i1"
+                            }
+                          },
+                          "name": "ne"
+                        },
+                        "args": [
+                          {
+                            "expr": "loc",
+                            "type": {
+                              "name": "i32"
+                            },
+                            "loc": 0
+                          },
+                          {
+                            "expr": "loc",
+                            "type": {
+                              "name": "i32"
+                            },
+                            "loc": 1
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "sameChar",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "i8"
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "1",
+          "type": {
+            "name": "i8"
+          }
+        }
+      ],
+      "ret": {
+        "name": "i1"
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "i1"
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "i8"
+              },
+              {
+                "name": "i8"
+              }
+            ],
+            "ret": {
+              "name": "i1"
+            }
+          },
+          "name": "eq"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "i8"
+            },
+            "loc": 0
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "i8"
+            },
+            "loc": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "toF64",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "i32"
+          }
+        }
+      ],
+      "ret": {
+        "name": "f64"
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "f64"
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "i32"
+              }
+            ],
+            "ret": {
+              "name": "f64"
+            }
+          },
+          "name": "cast"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "i32"
+            },
+            "loc": 0
+          }
+        ]
+      }
+    }
+  ],
+  "cafs": []
+}

@@ -39,7 +39,7 @@ closure {
 }
 ```
 After that actual closure applicatio would look like `%result = funcy.app %closure(%y)`. Therefore for given scope callable search list would be, the local scope plus global one. Note that closures signature changes when application is done, where arugment list is smaller however return type does not change.
-7. **Builtins** - builtins should have direct conversion rules to MLIR builtin dialect operation set. Direct builtin call has limited usage semantics (mainly it cannot be a closure). This should look like `%r = funcy.builtin "intadd" (%a, %b)`.
+7. **Builtins** - builtins should have direct conversion rules to MLIR builtin dialect operation set. Direct builtin call has limited usage semantics (mainly it cannot be a closure). This should look like `%r = funcy.add %a, %b : (i32, i32) -> i32` (one op per builtin, see [`builtins.md`](builtins.md)).
 8. **Pack expression** - [[general-notes#adts---algebraic-data-types|About ADTs]] - Here lowering should be straight forward as again we support here `arity = operadns`. TBD
 9. **Let expreession** - [[general-notes#let-expressions|About let expressions]] - and identity op that keeps the usage and marks sharing point. Rather then creating a closure we mark refrence to global symbol that is shared computation between contexts. If materialized skip calculation in the dataflow and provide value.
 10. **If expression** - We want syntax like `%r = funcy.if %c {...; funcy.yield %t} else {...; funcy.yield %e}`

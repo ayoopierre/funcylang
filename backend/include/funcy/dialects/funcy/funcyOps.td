@@ -93,6 +93,8 @@ def funcyReshapeOp : funcyUnaryOp<"reshape">{
         $arg `,` $shape attr-dict `:` functional-type($arg, $result)
     }];
 
+    let hasVerifier = 1;
+
 }
 
 def funcyCastOp : funcyUnaryOp<"cast">{
@@ -137,10 +139,11 @@ def funcySubOp : funcyBinOp<"sub", [SameOperandsAndResultType]>{
         "Lowers based on operand types.";
 }
 
-def funcyMulOp : funcyBinOp<"mul">{
-    let summary = "Binary multiplication operation";
-    let description = "Takes two any type operands and performs multiplication."
-        "Lowers based on operand types.";
+def funcyMulOp : funcyBinOp<"mul", [SameOperandsAndResultType, Commutative]>{
+    let summary = "Scalar multiplication";
+    let description = "Multiplies two scalars. Tensors use funcy.hadamard_prod "
+        "(element-wise) or funcy.matmul (contraction).";
+    let hasVerifier = 1;
 }
 
 def funcyDivOp : funcyBinOp<"div">{
@@ -183,8 +186,116 @@ def funcyEqOp : funcyBinOp<"eq", [Commutative]>{
 def funcyHadamardProdOp : funcyBinOp<"hadamard_prod">{
     let summary = "Hadamard product";
     let description = "Takes two operands of any type and performs the Hadamard product. "
-        "For scalars may lower to scalar multiplication; for tensors "
-        "works elementwise with broadcasting.";
+        "Element-wise over tensors of the same shape (no broadcasting).";
+}
+
+def funcyRemOp : funcyBinOp<"rem", [SameOperandsAndResultType]>{
+    let summary = "Integer remainder";
+    let description = "Remainder of truncating division; the sign follows the dividend.";
+}
+
+// Comparisons: result is i1, or a tensor of i1 with the operand shape.
+def funcyNeOp : funcyBinOp<"ne", [Commutative]>{
+    let summary = "Check for inequality";
+}
+
+def funcyLtOp : funcyBinOp<"lt">{
+    let summary = "Less than";
+}
+
+def funcyLeOp : funcyBinOp<"le">{
+    let summary = "Less than or equal";
+}
+
+def funcyGtOp : funcyBinOp<"gt">{
+    let summary = "Greater than";
+}
+
+def funcyGeOp : funcyBinOp<"ge">{
+    let summary = "Greater than or equal";
+}
+
+def funcyNegOp : funcyUnaryOp<"neg", [SameOperandsAndResultType]>{
+    let summary = "Arithmetic negation";
+}
+
+def funcyNotOp : funcyUnaryOp<"not", [SameOperandsAndResultType]>{
+    let summary = "Logical negation";
+}
+
+// Tensor contraction: last axis of lhs with the first axis of rhs.
+def funcyMatMulOp : funcyBinOp<"matmul">{
+    let summary = "Tensor multiplication";
+    let description = [{
+        Contracts the last axis of `lhs` with the first axis of `rhs`:
+        tensor<A..xK> * tensor<KxB..> -> tensor<A..xB..>. Rank-2 operands
+        give matrix multiplication, rank-1 operands the dot product (rank 0).
+    }];
+    let hasVerifier = 1;
+}
+
+def funcySliceOp : funcyOp<"slice", [Pure]>{
+    let summary = "Static-size tensor slice";
+    let description = [{
+        Extracts a sub-tensor starting at the runtime `offsets` (one i32 per
+        dimension). The sizes are the result shape, the stride is 1.
+    }];
+
+    let arguments = (ins
+        AnyRankedTensor:$source,
+        Variadic<I32>:$offsets
+    );
+
+    let results = (outs AnyRankedTensor:$result);
+
+    let assemblyFormat = [{
+        $source `[` $offsets `]` attr-dict `:` functional-type(operands, results)
+    }];
+
+    let hasVerifier = 1;
+}
+
+def funcyMapOp : funcyOp<"map", [Pure]>{
+    let summary = "Apply a function to every tensor element";
+    let description = [{
+        `fn : (a) -> b` applied to each element of `tensor<S x a>` gives
+        `tensor<S x b>`. Applications are independent.
+    }];
+
+    let arguments = (ins
+        funcyClosureType:$fn,
+        AnyRankedTensor:$source
+    );
+
+    let results = (outs AnyRankedTensor:$result);
+
+    let assemblyFormat = [{
+        $fn `,` $source attr-dict `:` functional-type(operands, results)
+    }];
+
+    let hasVerifier = 1;
+}
+
+def funcyFoldOp : funcyOp<"fold", [Pure]>{
+    let summary = "Reduce all tensor elements";
+    let description = [{
+        Combines all elements of `source` with the associative `fn : (e, e) -> e`
+        whose identity is `init`. Elements may be combined in any order.
+    }];
+
+    let arguments = (ins
+        funcyClosureType:$fn,
+        AnyType:$init,
+        AnyRankedTensor:$source
+    );
+
+    let results = (outs AnyType:$result);
+
+    let assemblyFormat = [{
+        $fn `,` $init `,` $source attr-dict `:` functional-type(operands, results)
+    }];
+
+    let hasVerifier = 1;
 }
 
 // Ops capturing functional semantics

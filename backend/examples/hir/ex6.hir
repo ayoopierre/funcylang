@@ -1,0 +1,1569 @@
+{
+  "funcs": [
+    {
+      "name": "ew",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "S",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              2,
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "S",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              2,
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        }
+      ],
+      "ret": {
+        "name": "tensor",
+        "shape": [
+          2,
+          3
+        ],
+        "datatype": {
+          "name": "i1"
+        }
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "tensor",
+          "shape": [
+            2,
+            3
+          ],
+          "datatype": {
+            "name": "i1"
+          }
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "tensor",
+                "shape": [
+                  2,
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              },
+              {
+                "name": "tensor",
+                "shape": [
+                  2,
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              }
+            ],
+            "ret": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "i1"
+              }
+            }
+          },
+          "name": "gt"
+        },
+        "args": [
+          {
+            "expr": "app",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "tensor",
+                    "shape": [
+                      2,
+                      3
+                    ],
+                    "datatype": {
+                      "name": "f32"
+                    }
+                  },
+                  {
+                    "name": "tensor",
+                    "shape": [
+                      2,
+                      3
+                    ],
+                    "datatype": {
+                      "name": "f32"
+                    }
+                  }
+                ],
+                "ret": {
+                  "name": "tensor",
+                  "shape": [
+                    2,
+                    3
+                  ],
+                  "datatype": {
+                    "name": "f32"
+                  }
+                }
+              },
+              "name": "hadamard"
+            },
+            "args": [
+              {
+                "expr": "app",
+                "type": {
+                  "name": "tensor",
+                  "shape": [
+                    2,
+                    3
+                  ],
+                  "datatype": {
+                    "name": "f32"
+                  }
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "tensor",
+                        "shape": [
+                          2,
+                          3
+                        ],
+                        "datatype": {
+                          "name": "f32"
+                        }
+                      },
+                      {
+                        "name": "tensor",
+                        "shape": [
+                          2,
+                          3
+                        ],
+                        "datatype": {
+                          "name": "f32"
+                        }
+                      }
+                    ],
+                    "ret": {
+                      "name": "tensor",
+                      "shape": [
+                        2,
+                        3
+                      ],
+                      "datatype": {
+                        "name": "f32"
+                      }
+                    }
+                  },
+                  "name": "add"
+                },
+                "args": [
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "tensor",
+                      "shape": [
+                        2,
+                        3
+                      ],
+                      "datatype": {
+                        "name": "f32"
+                      }
+                    },
+                    "loc": 0
+                  },
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "tensor",
+                      "shape": [
+                        2,
+                        3
+                      ],
+                      "datatype": {
+                        "name": "f32"
+                      }
+                    },
+                    "loc": 1
+                  }
+                ]
+              },
+              {
+                "expr": "app",
+                "type": {
+                  "name": "tensor",
+                  "shape": [
+                    2,
+                    3
+                  ],
+                  "datatype": {
+                    "name": "f32"
+                  }
+                },
+                "func": {
+                  "expr": "blt",
+                  "type": {
+                    "name": "function",
+                    "args": [
+                      {
+                        "name": "tensor",
+                        "shape": [
+                          2,
+                          3
+                        ],
+                        "datatype": {
+                          "name": "f32"
+                        }
+                      },
+                      {
+                        "name": "tensor",
+                        "shape": [
+                          2,
+                          3
+                        ],
+                        "datatype": {
+                          "name": "f32"
+                        }
+                      }
+                    ],
+                    "ret": {
+                      "name": "tensor",
+                      "shape": [
+                        2,
+                        3
+                      ],
+                      "datatype": {
+                        "name": "f32"
+                      }
+                    }
+                  },
+                  "name": "sub"
+                },
+                "args": [
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "tensor",
+                      "shape": [
+                        2,
+                        3
+                      ],
+                      "datatype": {
+                        "name": "f32"
+                      }
+                    },
+                    "loc": 0
+                  },
+                  {
+                    "expr": "loc",
+                    "type": {
+                      "name": "tensor",
+                      "shape": [
+                        2,
+                        3
+                      ],
+                      "datatype": {
+                        "name": "f32"
+                      }
+                    },
+                    "loc": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "expr": "app",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "tensor",
+                    "shape": [
+                      2,
+                      3
+                    ],
+                    "datatype": {
+                      "name": "f32"
+                    }
+                  },
+                  {
+                    "name": "tensor",
+                    "shape": [
+                      2,
+                      3
+                    ],
+                    "datatype": {
+                      "name": "f32"
+                    }
+                  }
+                ],
+                "ret": {
+                  "name": "tensor",
+                  "shape": [
+                    2,
+                    3
+                  ],
+                  "datatype": {
+                    "name": "f32"
+                  }
+                }
+              },
+              "name": "div"
+            },
+            "args": [
+              {
+                "expr": "loc",
+                "type": {
+                  "name": "tensor",
+                  "shape": [
+                    2,
+                    3
+                  ],
+                  "datatype": {
+                    "name": "f32"
+                  }
+                },
+                "loc": 0
+              },
+              {
+                "expr": "loc",
+                "type": {
+                  "name": "tensor",
+                  "shape": [
+                    2,
+                    3
+                  ],
+                  "datatype": {
+                    "name": "f32"
+                  }
+                },
+                "loc": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "mm",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              2,
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              3,
+              4
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        }
+      ],
+      "ret": {
+        "name": "tensor",
+        "shape": [
+          2,
+          4
+        ],
+        "datatype": {
+          "name": "f32"
+        }
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "tensor",
+          "shape": [
+            2,
+            4
+          ],
+          "datatype": {
+            "name": "f32"
+          }
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "tensor",
+                "shape": [
+                  2,
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              },
+              {
+                "name": "tensor",
+                "shape": [
+                  3,
+                  4
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              }
+            ],
+            "ret": {
+              "name": "tensor",
+              "shape": [
+                2,
+                4
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            }
+          },
+          "name": "matmul"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 0
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                3,
+                4
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "dot",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        }
+      ],
+      "ret": {
+        "name": "tensor",
+        "shape": [],
+        "datatype": {
+          "name": "f32"
+        }
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "tensor",
+          "shape": [],
+          "datatype": {
+            "name": "f32"
+          }
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "tensor",
+                "shape": [
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              },
+              {
+                "name": "tensor",
+                "shape": [
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              }
+            ],
+            "ret": {
+              "name": "tensor",
+              "shape": [],
+              "datatype": {
+                "name": "f32"
+              }
+            }
+          },
+          "name": "matmul"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 0
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "tr",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              2,
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        }
+      ],
+      "ret": {
+        "name": "tensor",
+        "shape": [
+          3,
+          2
+        ],
+        "datatype": {
+          "name": "f32"
+        }
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "tensor",
+          "shape": [
+            3,
+            2
+          ],
+          "datatype": {
+            "name": "f32"
+          }
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "tensor",
+                "shape": [
+                  2,
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              }
+            ],
+            "ret": {
+              "name": "tensor",
+              "shape": [
+                3,
+                2
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            }
+          },
+          "name": "transpose"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "rs",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              2,
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        }
+      ],
+      "ret": {
+        "name": "tensor",
+        "shape": [
+          6
+        ],
+        "datatype": {
+          "name": "f32"
+        }
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "tensor",
+          "shape": [
+            6
+          ],
+          "datatype": {
+            "name": "f32"
+          }
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "tensor",
+                "shape": [
+                  2,
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              }
+            ],
+            "ret": {
+              "name": "tensor",
+              "shape": [
+                6
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            }
+          },
+          "name": "reshape"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "cv",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              2,
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        }
+      ],
+      "ret": {
+        "name": "tensor",
+        "shape": [
+          2,
+          3
+        ],
+        "datatype": {
+          "name": "f64"
+        }
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "tensor",
+          "shape": [
+            2,
+            3
+          ],
+          "datatype": {
+            "name": "f64"
+          }
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "tensor",
+                "shape": [
+                  2,
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              }
+            ],
+            "ret": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f64"
+              }
+            }
+          },
+          "name": "cast"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "sl",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              4,
+              4
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "1",
+          "type": {
+            "name": "i32"
+          }
+        },
+        {
+          "loc": 2,
+          "usage": "1",
+          "type": {
+            "name": "i32"
+          }
+        }
+      ],
+      "ret": {
+        "name": "tensor",
+        "shape": [
+          2,
+          2
+        ],
+        "datatype": {
+          "name": "f32"
+        }
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "tensor",
+          "shape": [
+            2,
+            2
+          ],
+          "datatype": {
+            "name": "f32"
+          }
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "tensor",
+                "shape": [
+                  4,
+                  4
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              },
+              {
+                "name": "i32"
+              },
+              {
+                "name": "i32"
+              }
+            ],
+            "ret": {
+              "name": "tensor",
+              "shape": [
+                2,
+                2
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            }
+          },
+          "name": "slice"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                4,
+                4
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 0
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "i32"
+            },
+            "loc": 1
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "i32"
+            },
+            "loc": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "square",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "S",
+          "type": {
+            "name": "f32"
+          }
+        }
+      ],
+      "ret": {
+        "name": "f32"
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "f32"
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "f32"
+              },
+              {
+                "name": "f32"
+              }
+            ],
+            "ret": {
+              "name": "f32"
+            }
+          },
+          "name": "mul"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "f32"
+            },
+            "loc": 0
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "f32"
+            },
+            "loc": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "mapSq",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              2,
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        }
+      ],
+      "ret": {
+        "name": "tensor",
+        "shape": [
+          2,
+          3
+        ],
+        "datatype": {
+          "name": "f32"
+        }
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "tensor",
+          "shape": [
+            2,
+            3
+          ],
+          "datatype": {
+            "name": "f32"
+          }
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "f32"
+                  }
+                ],
+                "ret": {
+                  "name": "f32"
+                }
+              },
+              {
+                "name": "tensor",
+                "shape": [
+                  2,
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              }
+            ],
+            "ret": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            }
+          },
+          "name": "map"
+        },
+        "args": [
+          {
+            "expr": "func",
+            "type": {
+              "name": "function",
+              "args": [
+                {
+                  "name": "f32"
+                }
+              ],
+              "ret": {
+                "name": "f32"
+              }
+            },
+            "name": "square"
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "scale",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "f32"
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "1",
+          "type": {
+            "name": "f32"
+          }
+        }
+      ],
+      "ret": {
+        "name": "f32"
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "f32"
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "f32"
+              },
+              {
+                "name": "f32"
+              }
+            ],
+            "ret": {
+              "name": "f32"
+            }
+          },
+          "name": "mul"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "f32"
+            },
+            "loc": 0
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "f32"
+            },
+            "loc": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "mapScale",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "f32"
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              2,
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        }
+      ],
+      "ret": {
+        "name": "tensor",
+        "shape": [
+          2,
+          3
+        ],
+        "datatype": {
+          "name": "f32"
+        }
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "tensor",
+          "shape": [
+            2,
+            3
+          ],
+          "datatype": {
+            "name": "f32"
+          }
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "f32"
+                  }
+                ],
+                "ret": {
+                  "name": "f32"
+                }
+              },
+              {
+                "name": "tensor",
+                "shape": [
+                  2,
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              }
+            ],
+            "ret": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            }
+          },
+          "name": "map"
+        },
+        "args": [
+          {
+            "expr": "app",
+            "type": {
+              "name": "function",
+              "args": [
+                {
+                  "name": "f32"
+                }
+              ],
+              "ret": {
+                "name": "f32"
+              }
+            },
+            "func": {
+              "expr": "func",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "f32"
+                  },
+                  {
+                    "name": "f32"
+                  }
+                ],
+                "ret": {
+                  "name": "f32"
+                }
+              },
+              "name": "scale"
+            },
+            "args": [
+              {
+                "expr": "loc",
+                "type": {
+                  "name": "f32"
+                },
+                "loc": 0
+              }
+            ]
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "plus",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "f32"
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "1",
+          "type": {
+            "name": "f32"
+          }
+        }
+      ],
+      "ret": {
+        "name": "f32"
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "f32"
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "f32"
+              },
+              {
+                "name": "f32"
+              }
+            ],
+            "ret": {
+              "name": "f32"
+            }
+          },
+          "name": "add"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {
+              "name": "f32"
+            },
+            "loc": 0
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "f32"
+            },
+            "loc": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "total",
+      "args": [
+        {
+          "loc": 0,
+          "usage": "1",
+          "type": {
+            "name": "f32"
+          }
+        },
+        {
+          "loc": 1,
+          "usage": "1",
+          "type": {
+            "name": "tensor",
+            "shape": [
+              2,
+              3
+            ],
+            "datatype": {
+              "name": "f32"
+            }
+          }
+        }
+      ],
+      "ret": {
+        "name": "f32"
+      },
+      "body": {
+        "expr": "app",
+        "type": {
+          "name": "f32"
+        },
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "f32"
+                  },
+                  {
+                    "name": "f32"
+                  }
+                ],
+                "ret": {
+                  "name": "f32"
+                }
+              },
+              {
+                "name": "f32"
+              },
+              {
+                "name": "tensor",
+                "shape": [
+                  2,
+                  3
+                ],
+                "datatype": {
+                  "name": "f32"
+                }
+              }
+            ],
+            "ret": {
+              "name": "f32"
+            }
+          },
+          "name": "fold"
+        },
+        "args": [
+          {
+            "expr": "func",
+            "type": {
+              "name": "function",
+              "args": [
+                {
+                  "name": "f32"
+                },
+                {
+                  "name": "f32"
+                }
+              ],
+              "ret": {
+                "name": "f32"
+              }
+            },
+            "name": "plus"
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "f32"
+            },
+            "loc": 0
+          },
+          {
+            "expr": "loc",
+            "type": {
+              "name": "tensor",
+              "shape": [
+                2,
+                3
+              ],
+              "datatype": {
+                "name": "f32"
+              }
+            },
+            "loc": 1
+          }
+        ]
+      }
+    }
+  ],
+  "cafs": []
+}

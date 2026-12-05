@@ -7,7 +7,7 @@ config.name = "funcy"
 config.test_format = lit.formats.ShTest(execute_external=False)
 config.suffixes = [".mlir", ".test"]
 config.test_source_root = os.path.dirname(__file__)
-config.excludes = ["lit.cfg.py"]
+config.excludes = ["lit.cfg.py", "Inputs"]
 
 funcy_bin = lit_config.params.get("funcy_bin")
 llvm_bin = lit_config.params.get("llvm_bin")
