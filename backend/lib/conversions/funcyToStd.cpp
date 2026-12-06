@@ -21,6 +21,50 @@ namespace funcy {
 namespace {
 /* Similarly to the hirToFuncy we implemet in anonymous namespace */
 
+/*
+  In arith dialect all ops related to addition, substraction,
+  multiplication and division already have "Elementwise"
+  attribute. This means that when used with tensors will
+  already handle element by element application.
+*/
+template <class SrcOp, class IntOp, class FloatOp>
+struct ElementwiseLowering : ::mlir::OpConversionPattern<SrcOp> {
+  using ::mlir::OpConversionPattern<SrcOp>::OpConversionPattern;
+  /*
+    We get the Adaptor member of SrcOp - since this is a type
+    we specify that OpAdaptor is a type.
+  */
+  using OpAdaptor = typename SrcOp::Adaptor;
+
+  /*
+    When providing void as IntOp/FloatOp we signal
+    no mapping. Essentially constexpt will remove the
+    branch.
+  */
+  ::mlir::LogicalResult
+  matchAndRewrite(SrcOp op, OpAdaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    ::mlir::Type elem = mlir::getElementTypeOrSelf(op.getResult());
+
+    if constexpr (!std::is_void_v<IntOp>) {
+      if (::llvm::isa<::mlir::IntegerType>(elem)) {
+        rewriter.replaceOpWithNewOp<IntOp>(op, adaptor.getLhs(),
+                                           adaptor.getRhs());
+        return ::mlir::success();
+      }
+    }
+
+    if constexpr (!std::is_void_v<FloatOp>) {
+      if (::llvm::isa<::mlir::FloatType>(elem)) {
+        rewriter.replaceOpWithNewOp<FloatOp>(op, adaptor.getLhs(),
+                                             adaptor.getRhs());
+        return ::mlir::success();
+      }
+    }
+    return rewriter.notifyMatchFailure(op, "unsuported element type");
+  }
+};
+
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
     ::mlir::MLIRContext &ctx = getContext();
@@ -35,19 +79,21 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       due to the fact that io, world, error, CAFs, closures, match/pack
       handling is done in later funcy-to-runtime pass. In this pass we
       perform simple cast-less substitution of funcy builtin ops to
-      MLIR upstream ops.
+      MLIR upstream ops. This is why we initially add funcyDialect
+      as a legal one, after that we mark Ops we convert as illegal.
     */
     target.addLegalDialect<funcyd::funcyDialect>();
-    target.addIllegalOp<
-        funcyd::funcyAddOp, funcyd::funcySubOp, funcyd::funcyMulOp,
-        funcyd::funcyDivOp, funcyd::funcyRemOp, funcyd::funcyMinOp,
-        funcyd::funcyMaxOp, funcyd::funcyAndOp, funcyd::funcyOrOp,
-        funcyd::funcyHadamardProdOp, funcyd::funcyEqOp, funcyd::funcyNeOp,
-        funcyd::funcyLtOp, funcyd::funcyLeOp, funcyd::funcyGtOp,
-        funcyd::funcyGeOp, funcyd::funcyNegOp, funcyd::funcyNotOp,
-        funcyd::funcyCastOp, funcyd::funcyMatMulOp, funcyd::funcyTransposeOp,
-        funcyd::funcyReshapeOp, funcyd::funcySliceOp, funcyd::funcyMapOp,
-        funcyd::funcyFoldOp>();
+    // target.addIllegalOp<
+    //     funcyd::funcyAddOp, funcyd::funcySubOp, funcyd::funcyMulOp,
+    //     funcyd::funcyDivOp, funcyd::funcyRemOp, funcyd::funcyMinOp,
+    //     funcyd::funcyMaxOp, funcyd::funcyAndOp, funcyd::funcyOrOp,
+    //     funcyd::funcyHadamardProdOp, funcyd::funcyEqOp, funcyd::funcyNeOp,
+    //     funcyd::funcyLtOp, funcyd::funcyLeOp, funcyd::funcyGtOp,
+    //     funcyd::funcyGeOp, funcyd::funcyNegOp, funcyd::funcyNotOp,
+    //     funcyd::funcyCastOp, funcyd::funcyMatMulOp, funcyd::funcyTransposeOp,
+    //     funcyd::funcyReshapeOp, funcyd::funcySliceOp, funcyd::funcyMapOp,
+    //     funcyd::funcyFoldOp>();
+    target.addIllegalOp<funcyd::funcyAddOp>();
 
     ::mlir::RewritePatternSet patterns(&ctx);
     populateFuncyToStdPatterns(patterns);
@@ -60,7 +106,8 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
 } // namespace
 
 void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
-  (void)patterns;
-  return;
+  patterns.add<ElementwiseLowering<funcyd::funcyAddOp, ::mlir::arith::AddIOp,
+                                   ::mlir::arith::AddFOp>>(
+      patterns.getContext());
 }
 } // namespace funcy
