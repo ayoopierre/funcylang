@@ -48,6 +48,9 @@ endfunction()
 # definitition to a single place.
 add_subdirectory(include/funcy/dialects/funcy) # Only TableGen target
 
+# Include cmake file with custom MLIR TableGen target for conversions.
+add_subdirectory(include/funcy/conversions)
+
 # Add backend compilation library. Contains HIR parser and
 # non-MLIR helpers. Since we need HIR to funcy translation layer
 # as a helper, this layer also needs headers of funcy dialect.
@@ -68,6 +71,21 @@ add_library(funcy::conversions ALIAS funcy_conversions)
 funcy_target_defaults(funcy_conversions)
 target_link_libraries(funcy_conversions PUBLIC funcy_backend funcy_dialect)
 
+# We seperate the hir to mlir conversion library from lowering library
+add_library(funcy_lowering lib/conversions/funcyToStd.cpp)
+add_library(funcy::lowering ALIAS funcy_lowering)
+add_dependencies(funcy_lowering FuncyConversionPassIncGen)
+funcy_target_defaults(funcy_lowering)
+target_link_libraries(funcy_lowering PUBLIC
+  funcy_dialect
+  MLIRArithDialect
+  MLIRControlFlowDialect
+  MLIRLinalgDialect
+  MLIRTensorDialect
+  MLIRTransforms
+  MLIRPass
+)
+
 # Main HIR to MLIR ecosystem importer. Parse HIR and implement
 # AST walk translating into funcy dialect. Artifacts from this
 # layer are further processed and compiled into binary by funcy_opt.
@@ -81,9 +99,13 @@ target_link_libraries(funcy-import PRIVATE funcy_conversions)
 add_executable(funcy-opt tools/funcy-opt/funcy-opt.cpp)
 funcy_target_defaults(funcy-opt)
 target_link_libraries(funcy-opt PRIVATE
-  funcy_dialect MLIROptLib MLIRTransforms
-  MLIRArithDialect MLIRFuncDialect MLIRSCFDialect
-  MLIRTensorDialect MLIRLinalgDialect)
+  funcy_dialect
+  funcy_lowering
+  MLIROptLib
+  MLIRRegisterAllDialects
+  MLIRRegisterAllExtensions
+  MLIRRegisterAllPasses
+)
 
 # TESTs - run lit tests on TableGen
 add_custom_target(check-funcy
