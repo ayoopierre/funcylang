@@ -78,7 +78,13 @@ enum BaseType {
 #[derive(Clone, Debug)]
 struct Func {
     args: Vec<LclVar>,
-    body: Expr,
+    body: TExpr,
+}
+
+#[derive(Clone, Debug)]
+struct TExpr {
+    expr: Expr,
+    typ: Option<Type>,
 }
 
 #[allow(unused)] // TODO
@@ -88,13 +94,13 @@ enum Expr {
     Lcl(LclVar),
     Blt(String),
 
-    App(Box<Expr>, Box<Expr>),
-    Let(Pat, Box<Expr>, Box<Expr>),
-    Letrec(LclVar, Box<Expr>, Box<Expr>),
-    Match(Box<Expr>, Vec<(Pat, Expr)>),
-    If(Box<Expr>, Box<Expr>, Box<Expr>),
-    Lam(Vec<LclVar>, Box<Expr>),
-    Tpl(Vec<Expr>),
+    App(Box<TExpr>, Box<TExpr>),
+    Let(Pat, Box<TExpr>, Box<TExpr>),
+    Letrec(LclVar, Box<TExpr>, Box<TExpr>),
+    Match(Box<TExpr>, Vec<(Pat, TExpr)>),
+    If(Box<TExpr>, Box<TExpr>, Box<TExpr>),
+    Lam(Vec<LclVar>, Box<TExpr>),
+    Tpl(Vec<TExpr>),
 
     I32(i32),
     I64(i64),
@@ -189,10 +195,6 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<(), 
         for (name, typ) in ctx.functypes.iter() {
             eprintln!("{} :: {}", name, typ.as_ref().unwrap());
         }
-    }
-
-    for (_, func) in ctx.funcs.iter() {
-        println!("{:?}", func.body);
     }
 
     Ok(())
@@ -473,7 +475,7 @@ impl Context {
                     } else {
                         let var = self.next_lclvar();
                         args.push(var);
-                        body = Expr::Let(pat, Expr::Lcl(var).into(), body.into());
+                        body = Expr::Let(pat, Expr::Lcl(var).into(), body.into()).into();
                     }
                 }
                 args.reverse();
@@ -486,14 +488,14 @@ impl Context {
                     self.lclmap_add(Some(*arg), targ.clone());
                     targs.push(targ);
                 }
-                let mut tfun = self.infer_type(&body, &mut constraints, &mut quants, "")
+                let mut tfun = self.infer_type(&mut body, &mut constraints, &mut quants, "")
                     .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
                 for targ in targs.into_iter().rev() {
                     tfun = Type { base: BaseType::Func, args: vec![targ, tfun] };
                 }
 
                 let mut insts = Vec::new();
-                TypeSolver::new(constraints, &mut quants, &mut insts, &mut tfun).digest()
+                TypeSolver::new(constraints, &mut quants, &mut insts, &mut tfun, Some(&mut body)).digest()
                     .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
                 for (cls, typ) in insts.iter() {
                     self.resolve_inst(cls, typ, &mut quants)
@@ -634,7 +636,7 @@ impl Context {
                 } else {
                     let var = self.next_lclvar();
                     args.push(var);
-                    body = Expr::Let(pat, Expr::Lcl(var).into(), body.into());
+                    body = Expr::Let(pat, Expr::Lcl(var).into(), body.into()).into();
                 }
             }
             args.reverse();
@@ -657,7 +659,7 @@ impl Context {
             let declared = polytyp.take();
             *polytyp = Some(PolyType { quants: vec![], typ: tempfun.clone() });
 
-            let mut tfun = self.infer_type(&body, &mut constraints, &mut quants, &name)
+            let mut tfun = self.infer_type(&mut body, &mut constraints, &mut quants, &name)
                 .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
             for targ in targs.into_iter().rev() {
                 tfun = Type { base: BaseType::Func, args: vec![targ, tfun] };
@@ -665,7 +667,7 @@ impl Context {
             constraints.push_back((tfun.clone(), tempfun));
 
             let mut insts = Vec::new();
-            TypeSolver::new(constraints, &mut quants, &mut insts, &mut tfun).digest()
+            TypeSolver::new(constraints, &mut quants, &mut insts, &mut tfun, Some(&mut body)).digest()
                 .map_err(|e| CompileError::Context(ident.loc, "function", e.into()))?;
             for (cls, typ) in insts.iter() {
                 self.resolve_inst(cls, typ, &mut quants)
@@ -699,6 +701,17 @@ impl Context {
                     }
                 }
                 let polytyp = self.functypes.get_mut(&name).unwrap();
+
+                // specialize body
+                let mut constraints = VecDeque::new();
+                let mut quants = Vec::new();
+                let mut insts = Vec::new();
+                constraints.push_back((tfun.clone(), tdeclared.clone()));
+                TypeSolver::new(constraints, &mut quants, &mut insts, &mut tfun, Some(&mut body)).digest().unwrap();
+                if quants.len() != 0 || insts.len() != 0 {
+                    panic!();
+                }
+
                 *polytyp = Some(declared);
             } else {
                 let polytyp = self.functypes.get_mut(&name).unwrap();
@@ -738,8 +751,8 @@ impl Context {
         Ok(())
     }
 
-    fn load_expr(&mut self, expr: &ast::Expr) -> Result<Expr, CompileError> {
-        match expr {
+    fn load_expr(&mut self, expr: &ast::Expr) -> Result<TExpr, CompileError> {
+        let expr = match expr {
             ast::Expr::Var(ident) => {
                 if let Some(var) = self.lclstack_get(ident) {
                     Ok(Expr::Lcl(var))
@@ -837,7 +850,9 @@ impl Context {
             ast::Expr::Error => Ok(Expr::Error),
             ast::Expr::Blt(blt) => Ok(Expr::Blt(blt.clone())),
             ast::Expr::Ops(..) => unreachable!(),
-        }
+        }?;
+
+        Ok(expr.into())
     }
 
     fn load_pat(&mut self, pat: &ast::Pat, num: &mut usize, irrefut: bool) -> Result<Pat, CompileError> {
@@ -997,8 +1012,8 @@ impl Context {
         }
     }
 
-    fn infer_type(&mut self, expr: &Expr, constraints: &mut VecDeque<(Type, Type)>, quants: &mut Vec<ClassQuant>, curr: &str) -> Result<Type, CompileError> {
-        match expr {
+    fn infer_type(&mut self, texpr: &mut TExpr, constraints: &mut VecDeque<(Type, Type)>, quants: &mut Vec<ClassQuant>, curr: &str) -> Result<Type, CompileError> {
+        let typ = match &mut texpr.expr {
             Expr::Fun(name) => {
                 if let Some(polytyp) = self.functypes.get(name).unwrap().clone() {
                     let PolyType { quants: mut pquants, typ: mut ptyp } = polytyp;
@@ -1052,7 +1067,7 @@ impl Context {
             Expr::Match(scrut, alts) => {
                 let tscrut = self.infer_type(scrut, constraints, quants, curr)?;
                 let mut talts = Vec::new();
-                for (pat, alt) in alts.iter() {
+                for (pat, alt) in alts.iter_mut() {
                     let tpat = self.infer_pat(pat);
                     constraints.push_back((tscrut.clone(), tpat));
                     let talt = self.infer_type(alt, constraints, quants, curr)?;
@@ -1088,7 +1103,7 @@ impl Context {
             }
             Expr::Tpl(fields) => {
                 let mut tfields = Vec::new();
-                for field in fields.iter() {
+                for field in fields.iter_mut() {
                     let tfield = self.infer_type(field, constraints, quants, curr)?;
                     tfields.push(tfield);
                 }
@@ -1107,7 +1122,10 @@ impl Context {
             Expr::World => Ok(Type { base: BaseType::World, args: vec![] }),
             Expr::Error => Ok(self.next_type()),
             Expr::Blt(_) => Ok(self.next_type())
-        }
+        }?;
+
+        texpr.typ = Some(typ.clone());
+        Ok(typ)
     }
 
     fn infer_pat(&mut self, pat: &Pat) -> Type {
@@ -1369,15 +1387,23 @@ struct TypeSolver<'t> {
     quants: &'t mut Vec<ClassQuant>,
     insts: &'t mut Vec<(String, Type)>,
     target: &'t mut Type,
+    texpr: Option<&'t mut TExpr>,
 }
 
 impl<'t> TypeSolver<'t> {
-    fn new(constraints: VecDeque<(Type, Type)>, quants: &'t mut Vec<ClassQuant>, insts: &'t mut Vec<(String, Type)>, target: &'t mut Type) -> Self {
+    fn new(
+        constraints: VecDeque<(Type, Type)>,
+        quants: &'t mut Vec<ClassQuant>,
+        insts: &'t mut Vec<(String, Type)>,
+        target: &'t mut Type,
+        texpr: Option<&'t mut TExpr>,
+    ) -> Self {
         TypeSolver {
             constraints,
             quants,
             insts,
             target,
+            texpr,
         }
     }
 
@@ -1453,6 +1479,9 @@ impl<'t> TypeSolver<'t> {
             });
         }
         self.target.subst(var, &typ);
+        if let Some(texpr) = &mut self.texpr {
+            texpr.subst_type(var, &typ);
+        }
         Ok(())
     }
 }
@@ -1584,23 +1613,76 @@ impl Type {
     }
 }
 
-impl Expr {
+impl Into<TExpr> for Expr {
+    fn into(self) -> TExpr {
+        TExpr { expr: self, typ: None }
+    }
+}
+
+impl Into<Box<TExpr>> for Expr {
+    fn into(self) -> Box<TExpr> {
+        Box::new(TExpr { expr: self, typ: None })
+    }
+}
+
+impl TExpr {
     fn transform_lets(&mut self) {
-        if let Expr::Let(pat, _, _) = self {
+        if let Expr::Let(pat, _, _) = &mut self.expr {
             match pat {
                 Pat::Lcl(lcl) => {
                     if lcl.is_none() {
-                        println!("none");
+                        println!("none"); // TODO
+                        unreachable!();
                     }
                 }
                 _ => {
-                    if let Expr::Let(pat, bind, body) = std::mem::replace(self, Expr::Error) {
-                        *self = Expr::Match(bind, vec![(pat, *body)]);
+                    if let Expr::Let(pat, bind, body) = std::mem::replace(&mut self.expr, Expr::Error) {
+                        self.expr = Expr::Match(bind, vec![(pat, *body)]);
                     } else {
                         unreachable!();
                     }
                 }
             }
+        }
+    }
+
+    fn subst_type(&mut self, var: TypeVar, new: &Type) {
+        if let Some(typ) = &mut self.typ {
+            typ.subst(var, new);
+        }
+        match &mut self.expr {
+            Expr::App(fun, arg) => {
+                fun.subst_type(var, new);
+                arg.subst_type(var, new);
+            }
+            Expr::Let(_, bind, body) => {
+                bind.subst_type(var, new);
+                body.subst_type(var, new);
+            }
+            Expr::Letrec(_, bind, body) => {
+                bind.subst_type(var, new);
+                body.subst_type(var, new);
+            }
+            Expr::Match(scrut, alts) => {
+                scrut.subst_type(var, new);
+                for (_, alt) in alts.iter_mut() {
+                    alt.subst_type(var, new);
+                }
+            }
+            Expr::If(cond, then, els) => {
+                cond.subst_type(var, new);
+                then.subst_type(var, new);
+                els.subst_type(var, new);
+            }
+            Expr::Lam(_, body) => {
+                body.subst_type(var, new);
+            }
+            Expr::Tpl(fields) => {
+                for field in fields.iter_mut() {
+                    field.subst_type(var, new);
+                }
+            }
+            _ => (),
         }
     }
 }
