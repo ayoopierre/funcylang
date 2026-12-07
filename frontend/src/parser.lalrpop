@@ -39,7 +39,7 @@ Bind: ast::Ident = {
     <l: @L> "_" <r: @R> => ast::Ident { name: "_".into(), loc: loc(file, l, r) },
 }
 
-Blt: String = <blt: BUILTIN> => blt.into();
+Blt: String = <blt: BUILTIN> => blt.strip_prefix("#").unwrap().into();
 
 Num: u32 = <l: @L> <s: NUM> <r: @R> =>? {
     u32::from_str(s).map_err(|_| ParseError::User { error: CompileError::Literal(loc(file, l, r), "num") })
