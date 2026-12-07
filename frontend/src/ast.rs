@@ -58,7 +58,6 @@ pub enum Patt {
     Var(Ident),
     Cons(Ident, Ident),
     Nil,
-    Unit,
     Tpl(Vec<Ident>),
     Ctr(Ident, Vec<Ident>),
 }

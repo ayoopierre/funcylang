@@ -4,6 +4,7 @@ use std::iter::zip;
 use vecmap::VecMap;
 
 use crate::ast;
+use crate::hir;
 use crate::err::CompileError;
 
 #[derive(Clone, Debug)]
@@ -117,12 +118,11 @@ enum Expr {
 
 #[derive(Clone, Debug)]
 enum Pat {
-    Lcl(Option<LclVar>),
-    Ctr(String, Vec<Option<LclVar>>),
-    Tpl(Vec<Option<LclVar>>),
-    Cons(Option<LclVar>, Option<LclVar>),
+    Lcl(LclVar, Option<Type>),
+    Ctr(String, Vec<(LclVar, Option<Type>)>),
+    Tpl(Vec<(LclVar, Option<Type>)>),
+    Cons(LclVar, Option<Type>, LclVar, Option<Type>),
     Nil,
-    Unit,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -153,7 +153,7 @@ struct Context {
     currlcl: u64,
 }
 
-pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<(), CompileError> {
+pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<hir::Program, CompileError> {
     let mut ctx = Context {
         aliases: VecMap::new(),
         types: VecMap::new(),
@@ -197,7 +197,9 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<(), 
         }
     }
 
-    Ok(())
+    let prog = ctx.emit_program();
+
+    Ok(prog)
 }
 
 impl Context {
@@ -466,12 +468,8 @@ impl Context {
 
                 let mut args = Vec::new();
                 for pat in patargs.into_iter().rev() {
-                    if let Pat::Lcl(var) = pat {
-                        if let Some(var) = var {
-                            args.push(var);
-                        } else {
-                            args.push(self.next_lclvar());
-                        }
+                    if let Pat::Lcl(var, _) = pat {
+                        args.push(var);
                     } else {
                         let var = self.next_lclvar();
                         args.push(var);
@@ -485,7 +483,7 @@ impl Context {
                 let mut targs = Vec::new();
                 for arg in args.iter() {
                     let targ = self.next_type();
-                    self.lclmap_add(Some(*arg), targ.clone());
+                    self.lclmap_add(*arg, targ.clone());
                     targs.push(targ);
                 }
                 let mut tfun = self.infer_type(&mut body, &mut constraints, &mut quants, "")
@@ -627,12 +625,8 @@ impl Context {
 
             let mut args = Vec::new();
             for pat in patargs.into_iter().rev() {
-                if let Pat::Lcl(var) = pat {
-                    if let Some(var) = var {
-                        args.push(var);
-                    } else {
-                        args.push(self.next_lclvar());
-                    }
+                if let Pat::Lcl(var, _) = pat {
+                    args.push(var);
                 } else {
                     let var = self.next_lclvar();
                     args.push(var);
@@ -646,7 +640,7 @@ impl Context {
             let mut targs = Vec::new();
             for arg in args.iter() {
                 let targ = self.next_type();
-                self.lclmap_add(Some(*arg), targ.clone());
+                self.lclmap_add(*arg, targ.clone());
                 targs.push(targ);
             }
 
@@ -783,7 +777,7 @@ impl Context {
                 for (pat, alt) in alts.iter() {
                     let mut num = 0;
                     let newpat = self.load_pat(pat, &mut num, false)?;
-                    if let Pat::Lcl(_) = &newpat {
+                    if let Pat::Lcl(..) = &newpat {
                         return Err(CompileError::PatNotCtr(pat.loc));
                     }
                     let alt = self.load_expr(alt)?;
@@ -803,12 +797,8 @@ impl Context {
 
                 let mut args = Vec::new();
                 for pat in patargs.into_iter().rev() {
-                    if let Pat::Lcl(var) = pat {
-                        if let Some(var) = var {
-                            args.push(var);
-                        } else {
-                            args.push(self.next_lclvar());
-                        }
+                    if let Pat::Lcl(var, _) = pat {
+                        args.push(var);
                     } else {
                         let var = self.next_lclvar();
                         args.push(var);
@@ -859,7 +849,7 @@ impl Context {
         match &pat.typ {
             ast::Patt::Var(ident) => {
                 if ident.name == "_" {
-                    Ok(Pat::Lcl(None))
+                    Ok(Pat::Lcl(self.next_lclvar(), None))
                 } else if let Some((_, fields, _, refut)) = self.ctrsmap.get(&ident.name) {
                     if fields.len() != 0 {
                         return Err(CompileError::PatArity(pat.loc, fields.len()));
@@ -870,7 +860,7 @@ impl Context {
                     Ok(Pat::Ctr(ident.name.clone(), vec![]))
                 } else {
                     *num += 1;
-                    Ok(Pat::Lcl(Some(self.lclstack_push(ident))))
+                    Ok(Pat::Lcl(self.lclstack_push(ident), None))
                 }
             }
             ast::Patt::Ctr(ctr, idents) => {
@@ -887,10 +877,10 @@ impl Context {
                 let mut lcls = Vec::new();
                 for ident in idents.iter() {
                     if ident.name == "_" {
-                        lcls.push(None);
+                        lcls.push((self.next_lclvar(), None));
                     } else {
                         *num += 1;
-                        lcls.push(Some(self.lclstack_push(ident)));
+                        lcls.push((self.lclstack_push(ident), None));
                     }
                 }
                 Ok(Pat::Ctr(ctr.name.clone(), lcls))
@@ -900,18 +890,18 @@ impl Context {
                     return Err(CompileError::PatRefut(pat.loc));
                 }
                 let x = if x.name == "_" {
-                    None
+                    self.next_lclvar()
                 } else {
                     *num += 1;
-                    Some(self.lclstack_push(x))
+                    self.lclstack_push(x)
                 };
                 let xs = if xs.name == "_" {
-                    None
+                    self.next_lclvar()
                 } else {
                     *num += 1;
-                    Some(self.lclstack_push(xs))
+                    self.lclstack_push(xs)
                 };
-                Ok(Pat::Cons(x, xs))
+                Ok(Pat::Cons(x, None, xs, None))
             }
             ast::Patt::Nil => {
                 if irrefut {
@@ -923,15 +913,14 @@ impl Context {
                 let mut lcls = Vec::new();
                 for ident in idents.iter() {
                     if ident.name == "_" {
-                        lcls.push(None);
+                        lcls.push((self.next_lclvar(), None));
                     } else {
                         *num += 1;
-                        lcls.push(Some(self.lclstack_push(ident)));
+                        lcls.push((self.lclstack_push(ident), None));
                     }
                 }
                 Ok(Pat::Tpl(lcls))
             }
-            ast::Patt::Unit => Ok(Pat::Unit),
         }
     }
 
@@ -1058,7 +1047,7 @@ impl Context {
             }
             Expr::Letrec(lcl, bind, body) => {
                 let tlcl = self.next_type();
-                self.lclmap_add(Some(*lcl), tlcl.clone());
+                self.lclmap_add(*lcl, tlcl.clone());
                 let tbind = self.infer_type(bind, constraints, quants, curr)?;
                 constraints.push_back((tlcl, tbind));
                 let tbody = self.infer_type(body, constraints, quants, curr)?;
@@ -1084,7 +1073,7 @@ impl Context {
                 let mut targs = Vec::new();
                 for arg in args.iter() {
                     let targ = self.next_type();
-                    self.lclmap_add(Some(*arg), targ.clone());
+                    self.lclmap_add(*arg, targ.clone());
                     targs.push(targ);
                 }
                 let mut tfun = self.infer_type(body, constraints, quants, curr)?;
@@ -1128,10 +1117,11 @@ impl Context {
         Ok(typ)
     }
 
-    fn infer_pat(&mut self, pat: &Pat) -> Type {
+    fn infer_pat(&mut self, pat: &mut Pat) -> Type {
         match pat {
-            Pat::Lcl(lcl) => {
+            Pat::Lcl(lcl, tlcl) => {
                 let typ = self.next_type();
+                *tlcl = Some(typ.clone());
                 self.lclmap_add(*lcl, typ.clone());
                 typ
             }
@@ -1146,33 +1136,34 @@ impl Context {
                         tfield.subst(var, &new);
                     }
                 }
-                for (lcl, tfield) in zip(lcls.iter(), tfields.into_iter()) {
+                for ((lcl, tlcl), tfield) in zip(lcls.iter_mut(), tfields.into_iter()) {
+                    *tlcl = Some(tfield.clone());
                     self.lclmap_add(*lcl, tfield);
                 }
                 tout
             }
             Pat::Tpl(lcls) => {
                 let mut typs = Vec::new();
-                for lcl in lcls.iter() {
+                for (lcl, tlcl) in lcls.iter_mut() {
                     let typ = self.next_type();
+                    *tlcl = Some(typ.clone());
                     self.lclmap_add(*lcl, typ.clone());
                     typs.push(typ);
                 }
                 Type { base: BaseType::Tuple(lcls.len()), args: typs }
             }
-            Pat::Cons(x, xs) => {
+            Pat::Cons(x, typx, xs, typxs) => {
                 let tx = self.next_type();
+                *typx = Some(tx.clone());
                 self.lclmap_add(*x, tx.clone());
                 let txs = Type { base: BaseType::List, args: vec![tx] };
+                *typxs = Some(txs.clone());
                 self.lclmap_add(*xs, txs.clone());
                 txs
             }
             Pat::Nil => {
                 let typ = self.next_type();
                 Type { base: BaseType::List, args: vec![typ] }
-            }
-            Pat::Unit => {
-                Type { base: BaseType::Unit, args: vec![] }
             }
         }
     }
@@ -1241,6 +1232,231 @@ impl Context {
         }
     }
 
+    fn emit_program(&self) -> hir::Program {
+        let mut funcs = Vec::new();
+        let mut cafs = Vec::new();
+
+        for (name, func) in self.funcs.iter() {
+            // TODO template functions
+            let body = self.emit_expr(&func.body);
+            let ptyp = self.functypes.get(name).unwrap().as_ref().unwrap();
+            let typ = self.emit_type(&ptyp.typ, func.args.len());
+            let name = name.clone();
+
+            if func.args.len() == 0 {
+                let caf = hir::Caf { name, typ, body };
+                cafs.push(caf);
+            } else {
+                if let hir::Type::Func(targs, tret) = typ {
+                    let mut args = Vec::new();
+                    for (LclVar(lcl), targ) in zip(func.args.iter(), targs.into_iter()) {
+                        let bind = hir::Bind {
+                            lcl: *lcl,
+                            usage: hir::Usage::Lazy,
+                            typ: targ,
+                        };
+                        args.push(bind);
+                    }
+                    let tret = *tret;
+                    let func = hir::Func { name, args, tret, body };
+                    funcs.push(func);
+                } else {
+                    unreachable!();
+                }
+            }
+        }
+
+        hir::Program { funcs, cafs }
+    }
+
+    fn emit_expr(&self, texpr: &TExpr) -> hir::TExpr {
+        let typ = self.emit_type(texpr.typ.as_ref().unwrap(), 0);
+        let expr = match &texpr.expr {
+            Expr::Fun(name) => {
+                let (_, func) = self.funcs.iter().find(|(fname, _)| {
+                    fname == name
+                }).unwrap();
+                if func.args.len() == 0 {
+                    hir::Expr::Caf(name.clone())
+                } else {
+                    hir::Expr::Func(name.clone())
+                }
+            }
+            Expr::App(fun, arg) => {
+                // TODO split based on arity
+                let mut fun = &*fun;
+                let arg = self.emit_expr(arg);
+                let mut args = vec![arg];
+                while let Expr::App(inner, arg) = &fun.expr {
+                    let arg = self.emit_expr(arg);
+                    args.push(arg);
+                    fun = inner;
+                }
+                args.reverse();
+                let fun = self.emit_expr(fun).into();
+                hir::Expr::App(fun, args)
+            }
+            Expr::Let(pat, expr, body) => {
+                if let Pat::Lcl(LclVar(lcl), tlcl) = pat {
+                    let typ = self.emit_type(tlcl.as_ref().unwrap(), 0);
+                    let bind = hir::Bind {
+                        lcl: *lcl,
+                        typ,
+                        usage: hir::Usage::Lazy,
+                    };
+                    let expr = self.emit_expr(expr).into();
+                    let body = self.emit_expr(body).into();
+                    hir::Expr::Let(bind, expr, body)
+                } else {
+                    unreachable!()
+                }
+            }
+            Expr::Match(scrut, alts) => {
+                let scrut = self.emit_expr(scrut).into();
+                let mut newalts = Vec::new();
+                for (pat, expr) in alts.iter() {
+                    let (tag, binds) = self.emit_alt(pat);
+                    let expr = self.emit_expr(expr);
+                    newalts.push((tag, binds, expr));
+                }
+                hir::Expr::Match(scrut, newalts)
+            }
+            Expr::If(cond, then, els) => {
+                let cond = self.emit_expr(cond).into();
+                let then = self.emit_expr(then).into();
+                let els = self.emit_expr(els).into();
+                hir::Expr::If(cond, then, els)
+            }
+            Expr::Tpl(fields) => {
+                let mut args = Vec::new();
+                let mut targs = Vec::new();
+                for field in fields.iter() {
+                    let arg = self.emit_expr(field);
+                    targs.push(arg.typ.clone());
+                    args.push(arg);
+                }
+                let tpack = hir::Type::Func(targs, hir::Type::Pack.into());
+                let pack = hir::TExpr { typ: tpack, expr: hir::Expr::Pack(0, fields.len()) };
+                hir::Expr::App(pack.into(), args)
+            }
+            Expr::Nil => hir::Expr::Pack(0, 0),
+            Expr::Lcl(LclVar(lcl)) => hir::Expr::Loc(*lcl),
+            Expr::Blt(name) => hir::Expr::Blt(name.clone()),
+            Expr::I32(n) => hir::Expr::I32(*n),
+            Expr::I64(n) => hir::Expr::I64(*n),
+            Expr::F32(f) => hir::Expr::F32(*f),
+            Expr::F64(f) => hir::Expr::F64(*f),
+            Expr::Char(c) => hir::Expr::Char(*c),
+            Expr::True => hir::Expr::True,
+            Expr::False => hir::Expr::False,
+            Expr::Unit => hir::Expr::Unit,
+            Expr::World => hir::Expr::World,
+            Expr::Error => hir::Expr::Error,
+            Expr::Letrec(..) => todo!(),
+            Expr::Lam(..) => todo!(),
+        };
+        hir::TExpr { typ, expr }
+    }
+
+    fn emit_alt(&self, pat: &Pat) -> (u32, Vec<hir::Bind>) {
+        match pat {
+            Pat::Lcl(..) => unreachable!(),
+            Pat::Ctr(name, lcls) => {
+                let (_, _, tag, _) = self.ctrsmap.get(name).unwrap();
+                let mut binds = Vec::new();
+                for (LclVar(lcl), typ) in lcls.iter() {
+                    let typ = self.emit_type(typ.as_ref().unwrap(), 0);
+                    let bind = hir::Bind {
+                        lcl: *lcl,
+                        typ,
+                        usage: hir::Usage::Lazy,
+                    };
+                    binds.push(bind);
+                }
+                (*tag as u32, binds)
+            }
+            Pat::Tpl(lcls) => {
+                let mut binds = Vec::new();
+                for (LclVar(lcl), typ) in lcls.iter() {
+                    let typ = self.emit_type(typ.as_ref().unwrap(), 0);
+                    let bind = hir::Bind {
+                        lcl: *lcl,
+                        typ,
+                        usage: hir::Usage::Lazy,
+                    };
+                    binds.push(bind);
+                }
+                (0, binds)
+            }
+            Pat::Cons(LclVar(x), xtyp, LclVar(xs), xstyp) => {
+                let xtyp = self.emit_type(xtyp.as_ref().unwrap(), 0);
+                let xbind = hir::Bind {
+                    lcl: *x,
+                    typ: xtyp,
+                    usage: hir::Usage::Lazy,
+                };
+                let xstyp = self.emit_type(xstyp.as_ref().unwrap(), 0);
+                let xsbind = hir::Bind {
+                    lcl: *xs,
+                    typ: xstyp,
+                    usage: hir::Usage::Lazy,
+                };
+                (1, vec![xbind, xsbind])
+            }
+            Pat::Nil => {
+                (0, vec![])
+            }
+        }
+    }
+
+    fn emit_type(&self, mut typ: &Type, len: usize) -> hir::Type {
+        if len > 0 {
+            let mut targs = Vec::new();
+            for _ in 0..len {
+                if let BaseType::Func = &typ.base {
+                    let targ = self.emit_type(&typ.args[0], 0);
+                    targs.push(targ);
+                    typ = &typ.args[1];
+                } else {
+                    panic!();
+                }
+            }
+            let tret = self.emit_type(typ, 0);
+            hir::Type::Func(targs, tret.into())
+        } else {
+            match &typ.base {
+                BaseType::I32 => hir::Type::I32,
+                BaseType::I64 => hir::Type::I64,
+                BaseType::F32 => hir::Type::F32,
+                BaseType::F64 => hir::Type::F64,
+                BaseType::Bool => hir::Type::Bool,
+                BaseType::Char => hir::Type::Char,
+                BaseType::Unit => hir::Type::Unit,
+                BaseType::World => hir::Type::World,
+                BaseType::Decl(_) => hir::Type::Pack,
+                BaseType::Tuple(_) => hir::Type::Pack,
+                BaseType::List => hir::Type::Pack,
+                BaseType::File => todo!(),
+                BaseType::Var(_) => {
+                    eprintln!("warning: any type");
+                    hir::Type::Any
+                }
+                BaseType::Func => {
+                    let targ = self.emit_type(&typ.args[0], 0);
+                    let mut targs = vec![targ];
+                    typ = &typ.args[1];
+                    while let BaseType::Func = &typ.base {
+                        let targ = self.emit_type(&typ.args[0], 0);
+                        targs.push(targ);
+                        typ = &typ.args[1];
+                    }
+                    let tret = self.emit_type(typ, 0);
+                    hir::Type::Func(targs, tret.into())
+                }
+            }
+        }
+    }
+
     fn varmap_add(&mut self, ident: &ast::Ident) -> Result<(TypeVar, Kind), CompileError> {
         let var = self.next_typevar();
         let kind = Kind::Var(self.next_kindvar());
@@ -1298,10 +1514,8 @@ impl Context {
         }
     }
 
-    fn lclmap_add(&mut self, lcl: Option<LclVar>, typ: Type) {
-        if let Some(lcl) = lcl {
-            self.lclmap.insert(lcl, typ);
-        }
+    fn lclmap_add(&mut self, lcl: LclVar, typ: Type) {
+        self.lclmap.insert(lcl, typ);
     }
 
     fn lclmap_get(&mut self, lcl: &LclVar) -> Type {
@@ -1629,12 +1843,7 @@ impl TExpr {
     fn transform_lets(&mut self) {
         if let Expr::Let(pat, _, _) = &mut self.expr {
             match pat {
-                Pat::Lcl(lcl) => {
-                    if lcl.is_none() {
-                        println!("none"); // TODO
-                        unreachable!();
-                    }
-                }
+                Pat::Lcl(..) => (),
                 _ => {
                     if let Expr::Let(pat, bind, body) = std::mem::replace(&mut self.expr, Expr::Error) {
                         self.expr = Expr::Match(bind, vec![(pat, *body)]);
@@ -1655,7 +1864,8 @@ impl TExpr {
                 fun.subst_type(var, new);
                 arg.subst_type(var, new);
             }
-            Expr::Let(_, bind, body) => {
+            Expr::Let(pat, bind, body) => {
+                pat.subst_type(var, new);
                 bind.subst_type(var, new);
                 body.subst_type(var, new);
             }
@@ -1665,7 +1875,8 @@ impl TExpr {
             }
             Expr::Match(scrut, alts) => {
                 scrut.subst_type(var, new);
-                for (_, alt) in alts.iter_mut() {
+                for (pat, alt) in alts.iter_mut() {
+                    pat.subst_type(var, new);
                     alt.subst_type(var, new);
                 }
             }
@@ -1683,6 +1894,41 @@ impl TExpr {
                 }
             }
             _ => (),
+        }
+    }
+}
+
+impl Pat {
+    fn subst_type(&mut self, var: TypeVar, new: &Type) {
+        match self {
+            Pat::Lcl(_, typ) => {
+                if let Some(typ) = typ {
+                    typ.subst(var, new);
+                }
+            }
+            Pat::Ctr(_, fields) => {
+                for (_, typ) in fields.iter_mut() {
+                    if let Some(typ) = typ {
+                        typ.subst(var, new);
+                    }
+                }
+            }
+            Pat::Tpl(fields) => {
+                for (_, typ) in fields.iter_mut() {
+                    if let Some(typ) = typ {
+                        typ.subst(var, new);
+                    }
+                }
+            }
+            Pat::Cons(_, xtyp, _, xstyp) => {
+                if let Some(xtyp) = xtyp {
+                    xtyp.subst(var, new);
+                }
+                if let Some(xstyp) = xstyp {
+                    xstyp.subst(var, new);
+                }
+            }
+            Pat::Nil => (),
         }
     }
 }
