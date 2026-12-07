@@ -44,7 +44,7 @@ struct ElementwiseLowering : ::mlir::OpConversionPattern<SrcOp> {
   ::mlir::LogicalResult
   matchAndRewrite(SrcOp op, OpAdaptor adaptor,
                   ::mlir::ConversionPatternRewriter &rewriter) const override {
-    ::mlir::Type elem = mlir::getElementTypeOrSelf(op.getResult());
+    ::mlir::Type elem = ::mlir::getElementTypeOrSelf(op.getResult());
 
     if constexpr (!std::is_void_v<IntOp>) {
       if (::llvm::isa<::mlir::IntegerType>(elem)) {
@@ -64,6 +64,61 @@ struct ElementwiseLowering : ::mlir::OpConversionPattern<SrcOp> {
     return rewriter.notifyMatchFailure(op, "unsuported element type");
   }
 };
+
+template <class SrcOp, ::mlir::arith::CmpIPredicate intPred,
+          ::mlir::arith::CmpFPredicate floatPred>
+struct ComparatorLowering : ::mlir::OpConversionPattern<SrcOp> {
+  using ::mlir::OpConversionPattern<SrcOp>::OpConversionPattern;
+  using OpAdaptor = typename SrcOp::Adaptor;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(SrcOp op, OpAdaptor adaptor,
+                 ::mlir::ConversionPatternRewriter &rewriter) const override {
+    ::mlir::Type elem = ::mlir::getElementTypeOrSelf(op.getLhs());
+
+    if (::llvm::isa<::mlir::IntegerType>(elem)) {
+      rewriter.replaceOpWithNewOp<::mlir::arith::CmpIOp>(
+          op, intPred, adaptor.getLhs(), adaptor.getRhs());
+      return ::mlir::success();
+    }
+
+    if (::llvm::isa<::mlir::FloatType>(elem)) {
+      rewriter.replaceOpWithNewOp<::mlir::arith::CmpFOp>(
+          op, floatPred, adaptor.getLhs(), op.getRhs());
+      return ::mlir::success();
+    }
+
+    return rewriter.notifyMatchFailure(op, "unsuported element type");
+  }
+};
+
+struct NegLowering : ::mlir::OpConversionPattern<funcyd::funcyNegOp> {
+  /* This using is important smh, idk why but it does not compile. I guess it
+   * needs declaration of this specializaton?
+   */
+  using mlir::OpConversionPattern<funcyd::funcyNegOp>::OpConversionPattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyNegOp op, funcyd::funcyNegOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    ::mlir::Type elem = ::mlir::getElementTypeOrSelf(op.getType());
+
+    if (::llvm::isa<::mlir::FloatType>(elem)) {
+      rewriter.replaceOpWithNewOp<::mlir::arith::NegFOp>(op, adaptor.getArg());
+      return ::mlir::success();
+    }
+
+    ::mlir::Value zero = ::mlir::arith::ConstantOp::create(
+        rewriter, op->getLoc(), rewriter.getZeroAttr(elem));
+    rewriter.replaceOpWithNewOp<::mlir::arith::SubIOp>(op, zero,
+                                                       adaptor.getArg());
+    return ::mlir::success();
+  }
+};
+
+// struct CastLowering : ::mlir::OpConversionPattern<funcyd::funcyCastOp> {
+
+// }
 
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
@@ -93,7 +148,8 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
     //     funcyd::funcyCastOp, funcyd::funcyMatMulOp, funcyd::funcyTransposeOp,
     //     funcyd::funcyReshapeOp, funcyd::funcySliceOp, funcyd::funcyMapOp,
     //     funcyd::funcyFoldOp>();
-    target.addIllegalOp<funcyd::funcyAddOp>();
+    target.addIllegalOp<funcyd::funcyAddOp, funcyd::funcyEqOp,
+                        funcyd::funcyNegOp>();
 
     ::mlir::RewritePatternSet patterns(&ctx);
     populateFuncyToStdPatterns(patterns);
@@ -106,8 +162,11 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
 } // namespace
 
 void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
-  patterns.add<ElementwiseLowering<funcyd::funcyAddOp, ::mlir::arith::AddIOp,
-                                   ::mlir::arith::AddFOp>>(
-      patterns.getContext());
+  patterns.add<
+      ElementwiseLowering<funcyd::funcyAddOp, ::mlir::arith::AddIOp,
+                          ::mlir::arith::AddFOp>,
+      ComparatorLowering<funcyd::funcyEqOp, ::mlir::arith::CmpIPredicate::eq,
+                         ::mlir::arith::CmpFPredicate::OEQ>,
+      NegLowering>(patterns.getContext());
 }
 } // namespace funcy
