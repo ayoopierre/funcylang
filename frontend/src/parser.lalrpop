@@ -144,7 +144,6 @@ Pat: ast::Pat = {
     <l: @L> <name: Bind> <r: @R> => ast::Pat::new(ast::Patt::Var(name), loc(file, l, r)),
     <l: @L> "(" <x: Bind> ":" <xs: Bind> ")" <r: @R> => ast::Pat::new(ast::Patt::Cons(x, xs), loc(file, l, r)),
     <l: @L> "[" "]" <r: @R> => ast::Pat::new(ast::Patt::Nil, loc(file, l, r)),
-    <l: @L> "(" ")" <r: @R> => ast::Pat::new(ast::Patt::Unit, loc(file, l, r)),
     <l: @L> "(" <fields: SepsOne<Bind, ",">> ")" <r: @R> => ast::Pat::new(ast::Patt::Tpl(fields), loc(file, l, r)),
     <l: @L> "(" <ctr: Ident> <fields: Bind+> ")" <r: @R> => ast::Pat::new(ast::Patt::Ctr(ctr, fields), loc(file, l, r)),
 }
@@ -153,7 +152,6 @@ AltPat: ast::Pat = {
     <l: @L> <name: Bind> <r: @R> => ast::Pat::new(ast::Patt::Var(name), loc(file, l, r)),
     <l: @L> <x: Bind> ":" <xs: Bind> <r: @R> => ast::Pat::new(ast::Patt::Cons(x, xs), loc(file, l, r)),
     <l: @L> "[" "]" <r: @R> => ast::Pat::new(ast::Patt::Nil, loc(file, l, r)),
-    <l: @L> "(" ")" <r: @R> => ast::Pat::new(ast::Patt::Unit, loc(file, l, r)),
     <l: @L> "(" <fields: SepsOne<Bind, ",">> ")" <r: @R> => ast::Pat::new(ast::Patt::Tpl(fields), loc(file, l, r)),
     <l: @L> <ctr: Ident> <fields: Bind+> <r: @R> => ast::Pat::new(ast::Patt::Ctr(ctr, fields), loc(file, l, r)),
 }

@@ -15,6 +15,7 @@ lalrpop_mod!(parser);
 mod ast;
 mod err;
 mod tir;
+mod hir;
 
 /// The funcylang compiler
 #[derive(Parser, Debug)]
@@ -89,7 +90,7 @@ fn run() -> Result<(), CompileError> {
     env::set_current_dir(working_dir)
         .map_err(|e| CompileError::IO(None, Some(working_dir.into()), e))?;
 
-    let outfile = if let Some(output) = opts.output.clone() {
+    let _outfile = if let Some(output) = opts.output.clone() {
         output
     } else {
         PathBuf::from(name.clone())
@@ -101,14 +102,18 @@ fn run() -> Result<(), CompileError> {
 
     prog.deinfix()?;
 
-    tir::typecheck(&prog, opts.pkinds, opts.ptypes)?;
+    let prog = tir::typecheck(&prog, opts.pkinds, opts.ptypes)?;
+
+    if opts.pfuncs {
+        eprint!("{}", prog);
+    }
 
     #[cfg(feature = "backend")]
     if opts.rustbackend {
         // call backend
     }
 
-    println!("output: {}", outfile.display());
+    //eprintln!("output: {}", outfile.display());
 
     Ok(())
 }
