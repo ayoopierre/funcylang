@@ -481,10 +481,6 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       as a legal one, after that we mark Ops we convert as illegal.
     */
     target.addLegalDialect<funcyd::funcyDialect>();
-    // target.addIllegalOp<
-
-    //     funcyd::funcyHadamardProdOp, ,
-    //     ;
     // clang-format off
     target.addIllegalOp<
       /* Elementwise op */
@@ -497,6 +493,7 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       funcyd::funcyMaxOp,
       funcyd::funcyAndOp,
       funcyd::funcyOrOp,
+      funcyd::funcyHadamardProdOp,
       /* Comparison op */
       funcyd::funcyEqOp,
       funcyd::funcyNeOp,
@@ -549,6 +546,8 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       ElementwiseLowering<funcyd::funcyMaxOp, ::mlir::arith::MaxSIOp, ::mlir::arith::MaximumFOp>,
       ElementwiseLowering<funcyd::funcyAndOp, ::mlir::arith::AndIOp, void>,
       ElementwiseLowering<funcyd::funcyOrOp, ::mlir:: arith::OrIOp, void>,
+      /* Arith already hadles op well */
+      ElementwiseLowering<funcyd::funcyHadamardProdOp, ::mlir::arith::MulIOp, ::mlir::arith::MulFOp>,
       /* Comparator ops */
       ComparatorLowering<funcyd::funcyEqOp, ::mlir::arith::CmpIPredicate::eq,  ::mlir::arith::CmpFPredicate::OEQ>,
       ComparatorLowering<funcyd::funcyNeOp, ::mlir::arith::CmpIPredicate::ne,  ::mlir::arith::CmpFPredicate::UNE>,
