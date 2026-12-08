@@ -15,6 +15,7 @@
 int main(int argc, char **argv) {
   ::mlir::registerAllPasses();
   ::funcy::registerFuncyConversionPasses(); // --funcy-to-std
+  ::funcy::registerFuncyToRuntimePass();
 
   ::mlir::DialectRegistry registry;
   ::mlir::registerAllDialects(registry);

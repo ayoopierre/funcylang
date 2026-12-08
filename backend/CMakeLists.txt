@@ -66,13 +66,16 @@ add_subdirectory(lib/dialects/funcy) # Provides funcy_dialect library
 # Conversions itself are on the non-MLIR and MLIR boundary therefore
 # handled separatly as a library. Since use both backend and dialect
 # we note dependency on both those targets.
-add_library(funcy_conversions lib/conversions/hirToFuncy.cpp)
+add_library(funcy_conversions lib/conversions/hirToFuncy.cpp )
 add_library(funcy::conversions ALIAS funcy_conversions)
 funcy_target_defaults(funcy_conversions)
 target_link_libraries(funcy_conversions PUBLIC funcy_backend funcy_dialect)
 
 # We seperate the hir to mlir conversion library from lowering library
-add_library(funcy_lowering lib/conversions/funcyToStd.cpp)
+add_library(funcy_lowering 
+  lib/conversions/funcyToStd.cpp
+  lib/conversions/funcyToRuntime.cpp
+)
 add_library(funcy::lowering ALIAS funcy_lowering)
 add_dependencies(funcy_lowering FuncyConversionPassIncGen)
 funcy_target_defaults(funcy_lowering)
