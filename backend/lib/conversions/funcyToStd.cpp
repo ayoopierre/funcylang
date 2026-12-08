@@ -315,6 +315,60 @@ struct ReshapeLowering : ::mlir::OpConversionPattern<funcyd::funcyReshapeOp> {
   }
 };
 
+struct SliceLowering : ::mlir::OpConversionPattern<funcyd::funcySliceOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcySliceOp>::OpConversionPattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcySliceOp op,
+                  funcyd::funcySliceOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Current slice version in runtime will produce a static shape and runtime
+     * valued offsets are provided to select which part of the tensor we use.
+     * For instance in ex6 in hir we do %0 = funcy.slice %arg0[%arg1, %arg2] :
+     * (tensor<4x4xf32>, i32, i32) -> tensor<2x2xf32>. Since we know that out
+     * shape is <2x2xf32> we know that we take 2x2 tensor at offset %arg1x%arg2.
+     * This is not that expressive. In the future we should have a option to
+     * provide static templetized version compiled into op attributes during HIR
+     * import and runtime dispatch one, here we would have two paths currnt one
+     * and other parametrized statically. Additionally current implementation is
+     * really inefficient since we do per dimension asserion and in many cases
+     * type-checker may already handle bunch of checks which further motivates
+     * the statically parametrized slice...*/
+    ::mlir::Location loc = op->getLoc();
+    ::mlir::RankedTensorType argType =
+        ::llvm::cast<::mlir::RankedTensorType>(adaptor.getSource().getType());
+    ::mlir::RankedTensorType resultType =
+        ::llvm::cast<::mlir::RankedTensorType>(op.getType());
+
+    ::llvm::SmallVector<::mlir::OpFoldResult> offsets, sizes, strides;
+    for (auto [dim, offset] : ::llvm::enumerate(adaptor.getOffsets())) {
+      ::mlir::Value idx = ::mlir::arith::IndexCastOp::create(
+          rewriter, loc, rewriter.getIndexType(), offset);
+      int64_t maxOff = argType.getDimSize(dim) - resultType.getDimSize(dim);
+      ::mlir::Value low =
+          ::mlir::arith::ConstantIndexOp::create(rewriter, loc, 0);
+      ::mlir::Value high =
+          ::mlir::arith::ConstantIndexOp::create(rewriter, loc, maxOff);
+
+      ::mlir::Value geLow = ::mlir::arith::CmpIOp::create(
+          rewriter, loc, ::mlir::arith::CmpIPredicate::sge, idx, low);
+      ::mlir::Value leHigh = ::mlir::arith::CmpIOp::create(
+          rewriter, loc, ::mlir::arith::CmpIPredicate::sle, idx, high);
+      ::mlir::Value ok =
+          ::mlir::arith::AndIOp::create(rewriter, loc, geLow, leHigh);
+      ::mlir::cf::AssertOp::create(rewriter, loc, ok,
+                                   "funcy.slice: offset out of bounds");
+      offsets.push_back(idx);
+      sizes.push_back(rewriter.getIndexAttr(resultType.getDimSize(dim)));
+      strides.push_back(rewriter.getIndexAttr(1));
+    }
+
+    rewriter.replaceOpWithNewOp<::mlir::tensor::ExtractSliceOp>(
+        op, resultType, adaptor.getSource(), offsets, sizes, strides);
+    return ::mlir::success();
+  }
+};
+
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
     ::mlir::MLIRContext &ctx = getContext();
@@ -336,7 +390,7 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
     // target.addIllegalOp<
 
     //     funcyd::funcyHadamardProdOp, funcyd::funcyNotOp,
-    //     , funcyd::funcySliceOp, funcyd::funcyMapOp,
+    //     , , funcyd::funcyMapOp,
     //     funcyd::funcyFoldOp>();
     // clang-format off
     target.addIllegalOp<
@@ -366,7 +420,9 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       /* Transpose op */
       funcyd::funcyTransposeOp,
       /* Reshape op */
-      funcyd::funcyReshapeOp
+      funcyd::funcyReshapeOp,
+      /* Slice op*/
+      funcyd::funcySliceOp
       >();
     // clang-format on
 
@@ -410,7 +466,9 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       /* Transpose op */
       TransposeLowering,
       /* Rehsape op */
-      ReshapeLowering
+      ReshapeLowering,
+      /* Slice op */
+      SliceLowering
       // clang-format on
       >(patterns.getContext());
 }
