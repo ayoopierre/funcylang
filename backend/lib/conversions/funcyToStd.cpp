@@ -264,6 +264,57 @@ struct TransposeLowering
   }
 };
 
+struct ReshapeLowering : ::mlir::OpConversionPattern<funcyd::funcyReshapeOp> {
+  using ::mlir::OpConversionPattern<
+      funcyd::funcyReshapeOp>::OpConversionPattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyReshapeOp op,
+                  funcyd::funcyReshapeOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* We essentially have to wither collapse or expand each dimension. For if
+     * we have a mappign from <2x2x2> -> <4x2> we see that for two first dims we
+     * collapse and last is left unchanged. Essentially the rule is that we
+     * iterate over source and target dims, and if current dim is larger than
+     * current target one we split, and it otherwise we keep expanding shape by
+     * merging dims. This data is already provided via MLIR helper */
+    ::mlir::Value arg = adaptor.getArg();
+    ::mlir::RankedTensorType argType =
+        ::llvm::cast<::mlir::RankedTensorType>(arg.getType());
+    ::mlir::RankedTensorType resultType =
+        ::llvm::cast<::mlir::RankedTensorType>(op.getType());
+
+    if (argType == resultType) {
+      rewriter.replaceOp(op, arg);
+      return ::mlir::success();
+    }
+
+    if (auto idxs =
+            ::mlir::getReassociationIndicesForReshape(argType, resultType)) {
+      if (argType.getRank() > resultType.getRank()) {
+        rewriter.replaceOpWithNewOp<::mlir::tensor::CollapseShapeOp>(
+            op, resultType, arg, *idxs);
+      } else {
+        rewriter.replaceOpWithNewOp<::mlir::tensor::ExpandShapeOp>(
+            op, resultType, arg, *idxs);
+      }
+
+      return ::mlir::success();
+    }
+
+    /* Non exapandable and non collapsable is a normal reshape to static shape
+     */
+    auto shapeType = ::mlir::RankedTensorType::get({resultType.getRank()},
+                                                   rewriter.getI64Type());
+    ::mlir::Value shape = ::mlir::arith::ConstantOp::create(
+        rewriter, op.getLoc(),
+        ::mlir::DenseIntElementsAttr::get(shapeType, resultType.getShape()));
+    rewriter.replaceOpWithNewOp<::mlir::tensor::ReshapeOp>(op, resultType, arg,
+                                                           shape);
+    return ::mlir::success();
+  }
+};
+
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
     ::mlir::MLIRContext &ctx = getContext();
@@ -285,7 +336,7 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
     // target.addIllegalOp<
 
     //     funcyd::funcyHadamardProdOp, funcyd::funcyNotOp,
-    //     funcyd::funcyReshapeOp, funcyd::funcySliceOp, funcyd::funcyMapOp,
+    //     , funcyd::funcySliceOp, funcyd::funcyMapOp,
     //     funcyd::funcyFoldOp>();
     // clang-format off
     target.addIllegalOp<
@@ -313,7 +364,9 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       /* Matmul op */
       funcyd::funcyMatMulOp,
       /* Transpose op */
-      funcyd::funcyTransposeOp
+      funcyd::funcyTransposeOp,
+      /* Reshape op */
+      funcyd::funcyReshapeOp
       >();
     // clang-format on
 
@@ -355,7 +408,9 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       /* Matmul op*/
       MatmulLowering,
       /* Transpose op */
-      TransposeLowering
+      TransposeLowering,
+      /* Rehsape op */
+      ReshapeLowering
       // clang-format on
       >(patterns.getContext());
 }
