@@ -369,6 +369,44 @@ struct SliceLowering : ::mlir::OpConversionPattern<funcyd::funcySliceOp> {
   }
 };
 
+struct MapLowering : ::mlir::OpConversionPattern<funcyd::funcyMapOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyMapOp>::OpConversionPattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyMapOp op, funcyd::funcyMapOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Here we have a very simple affine map of [i] -> [i]. Can be easilt
+     * vectorized or chunked. */
+    ::mlir::Location loc = op->getLoc();
+    ::mlir::MLIRContext *ctx = rewriter.getContext();
+    ::mlir::RankedTensorType resultType =
+        ::mlir::cast<::mlir::RankedTensorType>(op.getType());
+    int64_t rank = resultType.getRank();
+    ::mlir::Value fn = adaptor.getFn();
+
+    /* This essentially creates AFFINE identiy map ([i] -> [i]) */
+    ::llvm::SmallVector<::mlir::AffineMap> maps(
+        2, ::mlir::AffineMap::getMultiDimIdentityMap(rank, ctx));
+    ::llvm::SmallVector<::mlir::utils::IteratorType> iters(
+        rank, ::mlir::utils::IteratorType::parallel);
+
+    auto init = ::mlir::tensor::EmptyOp::create(
+        rewriter, loc, resultType.getShape(), resultType.getElementType());
+
+    ::mlir::linalg::GenericOp generic = ::mlir::linalg::GenericOp::create(
+        rewriter, loc, ::mlir::TypeRange{resultType},
+        ::mlir::ValueRange{adaptor.getSource()}, ::mlir::ValueRange{init}, maps,
+        iters,
+        [&](::mlir::OpBuilder &b, ::mlir::Location l, ::mlir::ValueRange a) {
+          ::mlir::Value y = funcyd::funcyClosureAppOp::create(
+              b, l, resultType.getElementType(), fn, ::mlir::ValueRange{a[0]});
+          ::mlir::linalg::YieldOp::create(b, l, y);
+        });
+    rewriter.replaceOp(op, generic->getResults());
+    return ::mlir::success();
+  }
+};
+
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
     ::mlir::MLIRContext &ctx = getContext();
@@ -390,7 +428,6 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
     // target.addIllegalOp<
 
     //     funcyd::funcyHadamardProdOp, funcyd::funcyNotOp,
-    //     , , funcyd::funcyMapOp,
     //     funcyd::funcyFoldOp>();
     // clang-format off
     target.addIllegalOp<
@@ -422,7 +459,9 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       /* Reshape op */
       funcyd::funcyReshapeOp,
       /* Slice op*/
-      funcyd::funcySliceOp
+      funcyd::funcySliceOp,
+      /* Map op */
+      funcyd::funcyMapOp
       >();
     // clang-format on
 
@@ -468,7 +507,9 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       /* Rehsape op */
       ReshapeLowering,
       /* Slice op */
-      SliceLowering
+      SliceLowering,
+      /* Map op */
+      MapLowering
       // clang-format on
       >(patterns.getContext());
 }
