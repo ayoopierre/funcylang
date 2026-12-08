@@ -115,6 +115,22 @@ struct NegLowering : ::mlir::OpConversionPattern<funcyd::funcyNegOp> {
   }
 };
 
+struct NotLowering : ::mlir::OpConversionPattern<funcyd::funcyNotOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyNotOp>::OpConversionPattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyNotOp op, funcyd::funcyNotOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Esieast way is to translate into ~v = (v ^ 1) */
+    ::mlir::Value one = ::mlir::arith::ConstantOp::create(
+        rewriter, op->getLoc(),
+        rewriter.getOneAttr(adaptor.getArg().getType()));
+    rewriter.replaceOpWithNewOp<::mlir::arith::XOrIOp>(op, adaptor.getArg(),
+                                                       one);
+    return ::mlir::success();
+  }
+};
+
 struct CastLowering : ::mlir::OpConversionPattern<funcyd::funcyCastOp> {
   using ::mlir::OpConversionPattern<funcyd::funcyCastOp>::OpConversionPattern;
 
@@ -467,7 +483,7 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
     target.addLegalDialect<funcyd::funcyDialect>();
     // target.addIllegalOp<
 
-    //     funcyd::funcyHadamardProdOp, funcyd::funcyNotOp,
+    //     funcyd::funcyHadamardProdOp, ,
     //     ;
     // clang-format off
     target.addIllegalOp<
@@ -490,6 +506,8 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       funcyd::funcyGeOp,
       /* Negation op */
       funcyd::funcyNegOp,
+      /* Not op */
+      funcyd::funcyNotOp,
       /* Cast op */
       funcyd::funcyCastOp,
       /* Matmul op */
@@ -540,6 +558,8 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       ComparatorLowering<funcyd::funcyGeOp, ::mlir::arith::CmpIPredicate::sge, ::mlir::arith::CmpFPredicate::OGE>,
       /* Negation ops */
       NegLowering,
+      /* Not ops */
+      NotLowering,
       /* Cast op */
       CastLowering,
       /* Matmul op*/
