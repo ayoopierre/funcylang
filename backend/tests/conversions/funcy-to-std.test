@@ -1,0 +1,148 @@
+// RUN: funcy-opt %s --funcy-to-std --split-input-file | FileCheck %s
+
+// Scalars: the arith op is picked from the element type.
+// CHECK-LABEL: func.func @scalars
+func.func @scalars(%a: i32, %b: i32, %x: f64, %y: f64) -> (i32, f64) {
+  // CHECK: arith.addi
+  %0 = funcy.add %a, %b : (i32, i32) -> i32
+  // CHECK: arith.divsi
+  %1 = funcy.div %0, %b : (i32, i32) -> i32
+  // CHECK: arith.remsi
+  %2 = funcy.rem %1, %a : (i32, i32) -> i32
+  // CHECK: %[[Z:.*]] = arith.constant 0 : i32
+  // CHECK: arith.subi %[[Z]],
+  %3 = funcy.neg %2 : (i32) -> i32
+  // CHECK: arith.mulf
+  %4 = funcy.mul %x, %y : (f64, f64) -> f64
+  // CHECK: arith.minimumf
+  %5 = funcy.min %4, %y : (f64, f64) -> f64
+  // CHECK: arith.negf
+  %6 = funcy.neg %5 : (f64) -> f64
+  // CHECK-NOT: funcy.
+  return %3, %6 : i32, f64
+}
+
+// -----
+
+// Comparisons: the predicate is picked from the *operand* type.
+// CHECK-LABEL: func.func @compare
+func.func @compare(%a: i32, %b: i32, %x: f32, %y: f32, %c: i8) -> i1 {
+  // CHECK: arith.cmpi slt
+  %0 = funcy.lt %a, %b : (i32, i32) -> i1
+  // CHECK: arith.cmpf oge
+  %1 = funcy.ge %x, %y : (f32, f32) -> i1
+  // CHECK: arith.cmpi eq, {{.*}} : i8
+  %2 = funcy.eq %c, %c : (i8, i8) -> i1
+  // CHECK: arith.andi
+  %3 = funcy.and %0, %1 : (i1, i1) -> i1
+  // CHECK: %[[T:.*]] = arith.constant true
+  // CHECK: arith.xori {{.*}}, %[[T]]
+  %4 = funcy.not %3 : (i1) -> i1
+  // CHECK: arith.ori
+  %5 = funcy.or %4, %2 : (i1, i1) -> i1
+  return %5 : i1
+}
+
+// -----
+
+// CHECK-LABEL: func.func @casts
+func.func @casts(%c: i8, %b: i1, %x: f64, %t: tensor<2x3xf32>) -> (i32, i32, i32, tensor<2x3xf64>) {
+  // CHECK: arith.extsi {{.*}} : i8 to i32
+  %0 = funcy.cast %c, i32 : (i8) -> i32
+  // CHECK: arith.extui {{.*}} : i1 to i32
+  %1 = funcy.cast %b, i32 : (i1) -> i32
+  // CHECK: arith.fptosi {{.*}} : f64 to i32
+  %2 = funcy.cast %x, i32 : (f64) -> i32
+  // CHECK: arith.extf {{.*}} : tensor<2x3xf32> to tensor<2x3xf64>
+  %3 = funcy.cast %t, tensor<2x3xf64> : (tensor<2x3xf32>) -> tensor<2x3xf64>
+  return %0, %1, %2, %3 : i32, i32, i32, tensor<2x3xf64>
+}
+
+// -----
+
+// Element-wise on tensors stays arith-on-tensors (convert-elementwise-to-linalg
+// turns it into linalg.generic later).
+// CHECK-LABEL: func.func @elementwise
+func.func @elementwise(%a: tensor<2x3xf32>, %b: tensor<2x3xf32>) -> tensor<2x3xi1> {
+  // CHECK: arith.mulf {{.*}} : tensor<2x3xf32>
+  %0 = funcy.hadamard_prod %a, %b : (tensor<2x3xf32>, tensor<2x3xf32>) -> tensor<2x3xf32>
+  // CHECK: arith.cmpf ogt, {{.*}} : tensor<2x3xf32>
+  %1 = funcy.gt %0, %b : (tensor<2x3xf32>, tensor<2x3xf32>) -> tensor<2x3xi1>
+  return %1 : tensor<2x3xi1>
+}
+
+// -----
+
+// CHECK-LABEL: func.func @matmul
+func.func @matmul(%a: tensor<2x3xf32>, %b: tensor<3x4xf32>, %v: tensor<3xf32>) -> (tensor<2x4xf32>, tensor<f32>) {
+  // CHECK: %[[E:.*]] = tensor.empty() : tensor<2x4xf32>
+  // CHECK: %[[F:.*]] = linalg.fill ins({{.*}}) outs(%[[E]]
+  // CHECK: linalg.matmul ins({{.*}}) outs(%[[F]]
+  %0 = funcy.matmul %a, %b : (tensor<2x3xf32>, tensor<3x4xf32>) -> tensor<2x4xf32>
+  // CHECK: linalg.dot
+  %1 = funcy.matmul %v, %v : (tensor<3xf32>, tensor<3xf32>) -> tensor<f32>
+  return %0, %1 : tensor<2x4xf32>, tensor<f32>
+}
+
+// -----
+
+// CHECK-LABEL: func.func @shape
+func.func @shape(%a: tensor<2x3xf32>) -> (tensor<3x2xf32>, tensor<6xf32>, tensor<3x2xf32>) {
+  // CHECK: linalg.transpose {{.*}} permutation = [1, 0]
+  %0 = funcy.transpose %a : (tensor<2x3xf32>) -> tensor<3x2xf32>
+  // CHECK: tensor.collapse_shape {{.*}} {{\[}}[0, 1]]
+  %1 = funcy.reshape %a, [6] : (tensor<2x3xf32>) -> tensor<6xf32>
+  // CHECK: tensor.reshape
+  %2 = funcy.reshape %a, [3, 2] : (tensor<2x3xf32>) -> tensor<3x2xf32>
+  return %0, %1, %2 : tensor<3x2xf32>, tensor<6xf32>, tensor<3x2xf32>
+}
+
+// -----
+
+// CHECK-LABEL: func.func @slice
+// CHECK-SAME: (%[[T:.*]]: tensor<4x4xf32>, %[[I:.*]]: i32, %[[J:.*]]: i32)
+func.func @slice(%t: tensor<4x4xf32>, %i: i32, %j: i32) -> tensor<2x2xf32> {
+  // CHECK: %[[II:.*]] = arith.index_cast %[[I]] : i32 to index
+  // CHECK: cf.assert
+  // CHECK: %[[JJ:.*]] = arith.index_cast %[[J]] : i32 to index
+  // CHECK: cf.assert
+  // CHECK: tensor.extract_slice %[[T]][%[[II]], %[[JJ]]] [2, 2] [1, 1]
+  %0 = funcy.slice %t[%i, %j] : (tensor<4x4xf32>, i32, i32) -> tensor<2x2xf32>
+  return %0 : tensor<2x2xf32>
+}
+
+// -----
+
+// map/fold: the body applies the closure; closure ops survive this pass.
+// CHECK-LABEL: func.func @map
+func.func @map(%f: !funcy.closure<(f32) -> f32>, %t: tensor<2x3xf32>) -> tensor<2x3xf32> {
+  // CHECK: linalg.generic
+  // CHECK-SAME: iterator_types = ["parallel", "parallel"]
+  // CHECK: ^bb0(%[[X:.*]]: f32, %{{.*}}: f32):
+  // CHECK: %[[Y:.*]] = funcy.closure_app %{{.*}}(%[[X]])
+  // CHECK: linalg.yield %[[Y]]
+  %0 = funcy.map %f, %t : (!funcy.closure<(f32) -> f32>, tensor<2x3xf32>) -> tensor<2x3xf32>
+  return %0 : tensor<2x3xf32>
+}
+
+// CHECK-LABEL: func.func @fold
+func.func @fold(%f: !funcy.closure<(f32, f32) -> f32>, %z: f32, %t: tensor<2x3xf32>) -> f32 {
+  // CHECK: %[[I:.*]] = tensor.from_elements %{{.*}} : tensor<f32>
+  // CHECK: %[[R:.*]] = linalg.reduce ins(%{{.*}} : tensor<2x3xf32>) outs(%[[I]] : tensor<f32>) dimensions = [0, 1]
+  // CHECK: funcy.closure_app
+  // CHECK: tensor.extract %[[R]][] : tensor<f32>
+  %0 = funcy.fold %f, %z, %t : (!funcy.closure<(f32, f32) -> f32>, f32, tensor<2x3xf32>) -> f32
+  return %0 : f32
+}
+
+// -----
+
+// Builtins inside CAF bodies (and any other region) are lowered too.
+// CHECK-LABEL: funcy.caf @k
+// CHECK: arith.addi
+// CHECK: funcy.yield
+funcy.caf @k : i32 {
+  %c = arith.constant 2 : i32
+  %0 = funcy.add %c, %c : (i32, i32) -> i32
+  funcy.yield %0 : i32
+}
