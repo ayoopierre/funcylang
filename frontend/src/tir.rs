@@ -101,6 +101,7 @@ enum Expr {
     Lam(Vec<LclVar>, Box<TExpr>),
     Tpl(Vec<TExpr>),
 
+    Pack(u32, usize),
     I32(i32),
     I64(i64),
     F32(f32),
@@ -168,6 +169,7 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<hir:
         currlcl: 0,
     };
 
+    ctx.load_cons();
     ctx.load_typeconstrs(prog)?;
     ctx.load_classes(prog)?;
     ctx.load_insts(prog)?;
@@ -201,7 +203,7 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<hir:
 }
 
 impl Context {
-    fn load_typeconstrs(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
+    fn load_cons(&mut self) {
         let constyp =
             Type { base: BaseType::Func, args: vec![
                 Type { base: BaseType::Var(TypeVar(0)), args: vec![] },
@@ -214,8 +216,40 @@ impl Context {
                     ] },
                 ] },
             ] };
+        let consfun =
+            Func {
+                args: vec![LclVar(0), LclVar(1)],
+                body: TExpr {
+                    expr: Expr::App(
+                        TExpr {
+                            expr: Expr::App(
+                                TExpr {
+                                    expr: Expr::Pack(1, 2),
+                                    typ: Some(constyp.clone()),
+                                }.into(),
+                                TExpr {
+                                    expr: Expr::Lcl(LclVar(0)),
+                                    typ: Some(Type { base: BaseType::Var(TypeVar(0)), args: vec![] }),
+                                }.into()),
+                            typ: None,
+                        }.into(),
+                        TExpr {
+                            expr: Expr::Lcl(LclVar(1)),
+                            typ: Some(Type { base: BaseType::List, args: vec![
+                                Type { base: BaseType::Var(TypeVar(0)), args: vec![] },
+                            ] }),
+                        }.into()),
+                    typ: Some(Type { base: BaseType::List, args: vec![
+                        Type { base: BaseType::Var(TypeVar(0)), args: vec![] },
+                    ] }),
+                },
+            };
         self.functypes.insert(":".into(), Some(PolyType { typ: constyp, quants: vec![] }));
+        self.funcs.push((":".into(), consfun));
+        self.currlcl = 1;
+    }
 
+    fn load_typeconstrs(&mut self, prog: &ast::Program) -> Result<(), CompileError> {
         let mut typenames = HashSet::new();
         for constr in prog.typeconstrs.iter() {
             match constr {
@@ -279,13 +313,34 @@ impl Context {
                             };
                         }
                         let polytyp = PolyType {
-                            typ: tout,
+                            typ: tout.clone(),
                             quants: vec![],
                         };
                         if self.functypes.insert(ctr.name.clone(), Some(polytyp)).is_some() {
                             return Err(CompileError::FuncExists(ctr.loc, ctr.name.clone()));
                         }
                         tfields.reverse();
+                        let mut args = Vec::new();
+                        let mut body = TExpr {
+                            expr: Expr::Pack(i as u32, fields.len()),
+                            typ: Some(tout),
+                        };
+                        for tfield in tfields.iter() {
+                            let lcl = self.next_lclvar();
+                            args.push(lcl);
+                            body = TExpr {
+                                expr: Expr::App(
+                                    body.into(),
+                                    TExpr {
+                                        expr: Expr::Lcl(lcl),
+                                        typ: Some(tfield.clone()),
+                                    }.into(),
+                                ),
+                                typ: None,
+                            };
+                        }
+                        body.typ = Some(tdata.clone());
+                        self.funcs.push((ctr.name.clone(), Func { args, body }));
                         self.ctrsmap.insert(ctr.name.clone(), (tdata.clone(), tfields, i, refut));
                     }
                 }
@@ -1108,7 +1163,8 @@ impl Context {
             Expr::False => Ok(Type { base: BaseType::Bool, args: vec![] }),
             Expr::World => Ok(Type { base: BaseType::World, args: vec![] }),
             Expr::Error => Ok(self.next_type()),
-            Expr::Blt(_) => Ok(self.next_type())
+            Expr::Blt(_) => Ok(self.next_type()),
+            Expr::Pack(..) => unreachable!(),
         }?;
 
         texpr.typ = Some(typ.clone());
@@ -1337,6 +1393,7 @@ impl Context {
                 let pack = hir::TExpr { typ: tpack, expr: hir::Expr::Pack(0, fields.len()) };
                 hir::Expr::App(pack.into(), args)
             }
+            Expr::Pack(tag, arity) => hir::Expr::Pack(*tag, *arity),
             Expr::Nil => hir::Expr::Pack(0, 0),
             Expr::Lcl(LclVar(lcl)) => hir::Expr::Loc(*lcl),
             Expr::Blt(name) => hir::Expr::Blt(name.clone()),
@@ -1436,7 +1493,7 @@ impl Context {
                 BaseType::List => hir::Type::Pack,
                 BaseType::File => todo!(),
                 BaseType::Var(_) => {
-                    eprintln!("warning: any type"); // TODO will get templated
+                    // TODO will get templated
                     hir::Type::Any
                 }
                 BaseType::Func => {
