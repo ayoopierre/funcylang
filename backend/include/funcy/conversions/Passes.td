@@ -28,4 +28,24 @@ def FuncyToStd : Pass<"funcy-to-std", "::mlir::ModuleOp"> {
     ];
 }
 
+def FuncyToRuntime : Pass<"funcy-to-rt", "::mlir::ModuleOp"> {
+    let summary = "Lower funcy builtin ops to runtime utilities";
+    let description = [{
+        Non builtin ops like pack/match/closure creation and 
+        appliction require runtime help to work properly. This
+        is why we provide secondary pass that translates the
+        functional semantics to calls to appropriate runtime
+        mechanisms.
+    }];
+
+    // This is very conservative, may change in the future
+    let dependentDialects = [
+        "::mlir::cf::ControlFlowDialect",
+        "::mlir::scf::SCFDialect",
+        "::mlir::func::FuncDialect",
+        "::mlir::arith::ArithDialect",
+        "::mlir::LLVM::LLVMDialect"
+    ];
+}
+
 #endif
