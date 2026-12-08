@@ -407,6 +407,46 @@ struct MapLowering : ::mlir::OpConversionPattern<funcyd::funcyMapOp> {
   }
 };
 
+struct FoldLowering : ::mlir::OpConversionPattern<funcyd::funcyFoldOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyFoldOp>::OpConversionPattern;
+  /* Again we should provde a static op attribute with dimensions to reduce
+   * against */
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyFoldOp op, funcyd::funcyFoldOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    ::mlir::Location loc = op->getLoc();
+    ::mlir::RankedTensorType argType =
+        ::llvm::cast<::mlir::RankedTensorType>(adaptor.getSource().getType());
+    ::mlir::Type elem = argType.getElementType();
+    ::mlir::Value fn = adaptor.getFn();
+
+    ::mlir::Value acc0 = ::mlir::tensor::FromElementsOp::create(
+        rewriter, loc, ::mlir::RankedTensorType::get({}, elem),
+        ::mlir::ValueRange{adaptor.getInit()});
+
+    /* Here we specify to reduce over all axies, however we should select dims
+     * from static attribute - templated */
+    ::llvm::SmallVector<int64_t> dims(argType.getRank());
+    for (int64_t i{0}; i < argType.getRank(); ++i)
+      dims[i] = i;
+
+    ::mlir::linalg::ReduceOp reduce = ::mlir::linalg::ReduceOp::create(
+        rewriter, loc, ::mlir::ValueRange{adaptor.getSource()},
+        ::mlir::ValueRange{acc0}, dims,
+        [&](::mlir::OpBuilder &b, ::mlir::Location l, ::mlir::ValueRange a) {
+          ::mlir::Value acc = funcyd::funcyClosureAppOp::create(
+              b, l, elem, fn, ::mlir::ValueRange{a[0], a[1]});
+          ::mlir::linalg::YieldOp::create(b, l, acc);
+        });
+
+    ::mlir::Value res = ::mlir::tensor::ExtractOp::create(
+        rewriter, loc, reduce->getResult(0), ::mlir::ValueRange{});
+
+    rewriter.replaceOp(op, res);
+    return ::mlir::success();
+  }
+};
+
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
     ::mlir::MLIRContext &ctx = getContext();
@@ -428,7 +468,7 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
     // target.addIllegalOp<
 
     //     funcyd::funcyHadamardProdOp, funcyd::funcyNotOp,
-    //     funcyd::funcyFoldOp>();
+    //     ;
     // clang-format off
     target.addIllegalOp<
       /* Elementwise op */
@@ -461,7 +501,9 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       /* Slice op*/
       funcyd::funcySliceOp,
       /* Map op */
-      funcyd::funcyMapOp
+      funcyd::funcyMapOp,
+      /* Fold op */
+      funcyd::funcyFoldOp
       >();
     // clang-format on
 
@@ -509,7 +551,9 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       /* Slice op */
       SliceLowering,
       /* Map op */
-      MapLowering
+      MapLowering,
+      /* Fold op */
+      FoldLowering
       // clang-format on
       >(patterns.getContext());
 }
