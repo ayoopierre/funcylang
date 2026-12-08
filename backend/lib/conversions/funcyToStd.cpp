@@ -539,7 +539,6 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       ElementwiseLowering<funcyd::funcyAddOp, ::mlir::arith::AddIOp, ::mlir:: arith::AddFOp>,
       ElementwiseLowering<funcyd::funcySubOp, ::mlir::arith::SubIOp, ::mlir:: arith::SubFOp>,
       ElementwiseLowering<funcyd::funcyMulOp, ::mlir::arith::MulIOp, ::mlir:: arith::MulFOp>,
-      ElementwiseLowering<funcyd::funcyHadamardProdOp, ::mlir::arith::MulIOp, ::mlir::arith::MulFOp>,
       ElementwiseLowering<funcyd::funcyDivOp, ::mlir::arith::DivSIOp, ::mlir::arith::DivFOp>,
       ElementwiseLowering<funcyd::funcyRemOp, ::mlir::arith::RemSIOp, void>,
       ElementwiseLowering<funcyd::funcyMinOp, ::mlir::arith::MinSIOp, ::mlir::arith::MinimumFOp>,
