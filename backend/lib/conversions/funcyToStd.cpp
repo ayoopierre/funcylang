@@ -27,7 +27,7 @@ namespace {
   attribute. This means that when used with tensors will
   already handle element by element application.
 */
-template <class SrcOp, class IntOp, class FloatOp>
+template <class SrcOp, typename IntOp, typename FloatOp>
 struct ElementwiseLowering : ::mlir::OpConversionPattern<SrcOp> {
   using ::mlir::OpConversionPattern<SrcOp>::OpConversionPattern;
   /*
@@ -73,7 +73,7 @@ struct ComparatorLowering : ::mlir::OpConversionPattern<SrcOp> {
 
   ::mlir::LogicalResult
   matchAndRewrite(SrcOp op, OpAdaptor adaptor,
-                 ::mlir::ConversionPatternRewriter &rewriter) const override {
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
     ::mlir::Type elem = ::mlir::getElementTypeOrSelf(op.getLhs());
 
     if (::llvm::isa<::mlir::IntegerType>(elem)) {
@@ -94,9 +94,8 @@ struct ComparatorLowering : ::mlir::OpConversionPattern<SrcOp> {
 
 struct NegLowering : ::mlir::OpConversionPattern<funcyd::funcyNegOp> {
   /* This using is important smh, idk why but it does not compile. I guess it
-   * needs declaration of this specializaton?
-   */
-  using mlir::OpConversionPattern<funcyd::funcyNegOp>::OpConversionPattern;
+   * needs declaration of this specializaton? */
+  using ::mlir::OpConversionPattern<funcyd::funcyNegOp>::OpConversionPattern;
 
   ::mlir::LogicalResult
   matchAndRewrite(funcyd::funcyNegOp op, funcyd::funcyNegOp::Adaptor adaptor,
@@ -116,9 +115,130 @@ struct NegLowering : ::mlir::OpConversionPattern<funcyd::funcyNegOp> {
   }
 };
 
-// struct CastLowering : ::mlir::OpConversionPattern<funcyd::funcyCastOp> {
+struct CastLowering : ::mlir::OpConversionPattern<funcyd::funcyCastOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyCastOp>::OpConversionPattern;
 
-// }
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyCastOp op, funcyd::funcyCastOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Casts are sourced from ::mlir::arith dialect and so they remain as
+     * elementwise mappable. */
+    ::mlir::Value arg = adaptor.getArg();
+    ::mlir::Type argType = ::mlir::getElementTypeOrSelf(arg.getType());
+    ::mlir::Type outType = op.getType();
+    ::mlir::Type targetType = ::mlir::getElementTypeOrSelf(outType);
+
+    if (argType == targetType) {
+      rewriter.replaceOp(op, arg);
+    }
+    /* We need to handle float-int, int-float casts as well as int-int and
+     * float-float casts between diffrent bit-widths */
+    unsigned int argWidth = argType.getIntOrFloatBitWidth(),
+                 targetWidth = targetType.getIntOrFloatBitWidth();
+
+    /*  float-to-float */
+    if (::llvm::isa<::mlir::FloatType>(argType) &&
+        ::llvm::isa<::mlir::FloatType>(targetType)) {
+      if (argWidth < targetWidth) {
+        rewriter.replaceOpWithNewOp<::mlir::arith::ExtFOp>(op, outType, arg);
+      } else {
+        rewriter.replaceOpWithNewOp<::mlir::arith::TruncFOp>(op, outType, arg);
+      }
+      return ::mlir::success();
+    }
+
+    /* int-to-float */
+    if (::llvm::isa<::mlir::IntegerType>(argType) &&
+        ::llvm::isa<::mlir::FloatType>(targetType)) {
+      if (argType.getIntOrFloatBitWidth() == 1) {
+        rewriter.replaceOpWithNewOp<::mlir::arith::UIToFPOp>(op, outType, arg);
+      } else {
+        rewriter.replaceOpWithNewOp<::mlir::arith::SIToFPOp>(op, outType, arg);
+      }
+      return ::mlir::success();
+    }
+
+    /* float-to-int */
+    if (::llvm::isa<::mlir::FloatType>(argType) &&
+        ::llvm::isa<::mlir::IntegerType>(targetType)) {
+      rewriter.replaceOpWithNewOp<::mlir::arith::FPToSIOp>(op, outType, arg);
+      return ::mlir::success();
+    }
+
+    /* int-to-int */
+    if (::llvm::isa<::mlir::IntegerType>(argType) &&
+        ::llvm::isa<::mlir::IntegerType>(targetType)) {
+      if (argWidth > targetWidth) {
+        rewriter.replaceOpWithNewOp<::mlir::arith::TruncIOp>(op, outType, arg);
+      } else if (argWidth == 1) {
+        rewriter.replaceOpWithNewOp<::mlir::arith::ExtUIOp>(op, outType, arg);
+      } else {
+        rewriter.replaceOpWithNewOp<::mlir::arith::ExtSIOp>(op, outType, arg);
+      }
+      return ::mlir::success();
+    }
+
+    return rewriter.notifyMatchFailure(op,
+                                       "Cast applied to unknown builtin type");
+  }
+};
+
+struct MatmulLowering : ::mlir::OpConversionPattern<funcyd::funcyMatMulOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyMatMulOp>::OpConversionPattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyMatMulOp op,
+                  funcyd::funcyMatMulOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* We handle rank-1 tensor as dot-prod, rank-2 as matmul and generic as
+     * manual impl with affine loops. For now we dont support arbitral rank
+     * tensors. */
+    ::mlir::Location loc = op->getLoc();
+    ::mlir::Value lhs = adaptor.getLhs(), rhs = adaptor.getRhs();
+    ::mlir::RankedTensorType lhsType =
+        ::llvm::cast<::mlir::RankedTensorType>(lhs.getType());
+    ::mlir::RankedTensorType rhsType =
+        ::llvm::cast<::mlir::RankedTensorType>(rhs.getType());
+    /* We know that matmul result is a tensor */
+    ::mlir::RankedTensorType resultType =
+        ::llvm::cast<::mlir::RankedTensorType>(op.getType());
+    int64_t lhsRank = lhsType.getRank();
+    int64_t rhsRank = rhsType.getRank();
+
+    ::mlir::Value zero = ::mlir::arith::ConstantOp::create(
+        rewriter, loc, rewriter.getZeroAttr(resultType.getElementType()));
+    ::mlir::Value init = ::mlir::linalg::FillOp::create(
+                             rewriter, loc, ::mlir::ValueRange{zero},
+                             ::mlir::ValueRange{::mlir::tensor::EmptyOp::create(
+                                 rewriter, loc, resultType.getShape(),
+                                 resultType.getElementType())})
+                             ->getResult(0);
+    if (lhsRank == 2 && rhsRank == 2) {
+      /* Simple matmul */
+      rewriter.replaceOpWithNewOp<::mlir::linalg::MatmulOp>(
+          op, ::mlir::TypeRange{resultType}, ::mlir::ValueRange{lhs, rhs},
+          ::mlir::ValueRange{init});
+
+      return ::mlir::success();
+    }
+
+    if (lhsRank == 1 && rhsRank == 1) {
+      rewriter.replaceOpWithNewOp<::mlir::linalg::DotOp>(
+          op, ::mlir::TypeRange{resultType}, ::mlir::ValueRange{lhs, rhs},
+          ::mlir::ValueRange{init});
+
+      return ::mlir::success();
+    }
+
+    /* Generic op would require a compile time passed array of dimensions to
+     * contract. For this is not passed so we limit maximal tensor rank to at
+     * most 2. Normally this may be implemneted as bunch of affine loops which
+     * polly should optimize into efficent vectorized, block ops. Similar
+     * argument is to be made on permutation for generic tranpose op. */
+    return rewriter.notifyMatchFailure(
+        op, "Matched high-rank tensor in matmul - not supported");
+  }
+};
 
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
@@ -139,17 +259,38 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
     */
     target.addLegalDialect<funcyd::funcyDialect>();
     // target.addIllegalOp<
-    //     funcyd::funcyAddOp, funcyd::funcySubOp, funcyd::funcyMulOp,
-    //     funcyd::funcyDivOp, funcyd::funcyRemOp, funcyd::funcyMinOp,
-    //     funcyd::funcyMaxOp, funcyd::funcyAndOp, funcyd::funcyOrOp,
-    //     funcyd::funcyHadamardProdOp, funcyd::funcyEqOp, funcyd::funcyNeOp,
-    //     funcyd::funcyLtOp, funcyd::funcyLeOp, funcyd::funcyGtOp,
-    //     funcyd::funcyGeOp, funcyd::funcyNegOp, funcyd::funcyNotOp,
-    //     funcyd::funcyCastOp, funcyd::funcyMatMulOp, funcyd::funcyTransposeOp,
+
+    //     funcyd::funcyHadamardProdOp, funcyd::funcyNotOp,
+    //     funcyd::funcyTransposeOp,
     //     funcyd::funcyReshapeOp, funcyd::funcySliceOp, funcyd::funcyMapOp,
     //     funcyd::funcyFoldOp>();
-    target.addIllegalOp<funcyd::funcyAddOp, funcyd::funcyEqOp,
-                        funcyd::funcyNegOp>();
+    // clang-format off
+    target.addIllegalOp<
+      /* Elementwise op */
+      funcyd::funcyAddOp,
+      funcyd::funcySubOp,
+      funcyd::funcyMulOp,
+      funcyd::funcyDivOp,
+      funcyd::funcyRemOp,
+      funcyd::funcyMinOp,
+      funcyd::funcyMaxOp,
+      funcyd::funcyAndOp,
+      funcyd::funcyOrOp,
+      /* Comparison op */
+      funcyd::funcyEqOp,
+      funcyd::funcyNeOp,
+      funcyd::funcyLtOp,
+      funcyd::funcyLeOp,
+      funcyd::funcyGtOp,
+      funcyd::funcyGeOp,
+      /* Negation op */
+      funcyd::funcyNegOp,
+      /* Cast op */
+      funcyd::funcyCastOp,
+      /* Matmul op */
+      funcyd::funcyMatMulOp
+      >();
+    // clang-format on
 
     ::mlir::RewritePatternSet patterns(&ctx);
     populateFuncyToStdPatterns(patterns);
@@ -163,10 +304,32 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
 
 void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
   patterns.add<
-      ElementwiseLowering<funcyd::funcyAddOp, ::mlir::arith::AddIOp,
-                          ::mlir::arith::AddFOp>,
-      ComparatorLowering<funcyd::funcyEqOp, ::mlir::arith::CmpIPredicate::eq,
-                         ::mlir::arith::CmpFPredicate::OEQ>,
-      NegLowering>(patterns.getContext());
+      // clang-format off
+      /* Elementwise ops */
+      ElementwiseLowering<funcyd::funcyAddOp, ::mlir::arith::AddIOp, ::mlir:: arith::AddFOp>,
+      ElementwiseLowering<funcyd::funcySubOp, ::mlir::arith::SubIOp, ::mlir:: arith::SubFOp>,
+      ElementwiseLowering<funcyd::funcyMulOp, ::mlir::arith::MulIOp, ::mlir:: arith::MulFOp>,
+      ElementwiseLowering<funcyd::funcyHadamardProdOp, ::mlir::arith::MulIOp, ::mlir::arith::MulFOp>,
+      ElementwiseLowering<funcyd::funcyDivOp, ::mlir::arith::DivSIOp, ::mlir::arith::DivFOp>,
+      ElementwiseLowering<funcyd::funcyRemOp, ::mlir::arith::RemSIOp, void>,
+      ElementwiseLowering<funcyd::funcyMinOp, ::mlir::arith::MinSIOp, ::mlir::arith::MinimumFOp>,
+      ElementwiseLowering<funcyd::funcyMaxOp, ::mlir::arith::MaxSIOp, ::mlir::arith::MaximumFOp>,
+      ElementwiseLowering<funcyd::funcyAndOp, ::mlir::arith::AndIOp, void>,
+      ElementwiseLowering<funcyd::funcyOrOp, ::mlir:: arith::OrIOp, void>,
+      /* Comparator ops */
+      ComparatorLowering<funcyd::funcyEqOp, ::mlir::arith::CmpIPredicate::eq,  ::mlir::arith::CmpFPredicate::OEQ>,
+      ComparatorLowering<funcyd::funcyNeOp, ::mlir::arith::CmpIPredicate::ne,  ::mlir::arith::CmpFPredicate::UNE>,
+      ComparatorLowering<funcyd::funcyLtOp, ::mlir::arith::CmpIPredicate::slt, ::mlir::arith::CmpFPredicate::OLT>,
+      ComparatorLowering<funcyd::funcyLeOp, ::mlir::arith::CmpIPredicate::sle, ::mlir::arith::CmpFPredicate::OLE>,
+      ComparatorLowering<funcyd::funcyGtOp, ::mlir::arith::CmpIPredicate::sgt, ::mlir::arith::CmpFPredicate::OGT>,
+      ComparatorLowering<funcyd::funcyGeOp, ::mlir::arith::CmpIPredicate::sge, ::mlir::arith::CmpFPredicate::OGE>,
+      /* Negation ops */
+      NegLowering,
+      /* Cast op */
+      CastLowering,
+      /* Matmul op*/
+      MatmulLowering
+      // clang-format on
+      >(patterns.getContext());
 }
 } // namespace funcy
