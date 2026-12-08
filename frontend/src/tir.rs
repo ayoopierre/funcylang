@@ -75,7 +75,6 @@ enum BaseType {
     File,
 }
 
-#[allow(unused)] // TODO
 #[derive(Clone, Debug)]
 struct Func {
     args: Vec<LclVar>,
@@ -88,7 +87,6 @@ struct TExpr {
     typ: Option<Type>,
 }
 
-#[allow(unused)] // TODO
 #[derive(Clone, Debug)]
 enum Expr {
     Fun(String),
@@ -703,7 +701,7 @@ impl Context {
                 constraints.push_back((tfun.clone(), tdeclared.clone()));
                 TypeSolver::new(constraints, &mut quants, &mut insts, &mut tfun, Some(&mut body)).digest().unwrap();
                 if quants.len() != 0 || insts.len() != 0 {
-                    panic!();
+                    panic!(); // TODO check if ever panics
                 }
 
                 *polytyp = Some(declared);
@@ -1275,7 +1273,7 @@ impl Context {
             Expr::Fun(name) => {
                 let (_, func) = self.funcs.iter().find(|(fname, _)| {
                     fname == name
-                }).unwrap();
+                }).unwrap(); // TODO need to emit constructors
                 if func.args.len() == 0 {
                     hir::Expr::Caf(name.clone())
                 } else {
@@ -1418,7 +1416,7 @@ impl Context {
                     targs.push(targ);
                     typ = &typ.args[1];
                 } else {
-                    panic!();
+                    unreachable!();
                 }
             }
             let tret = self.emit_type(typ, 0);
@@ -1438,7 +1436,7 @@ impl Context {
                 BaseType::List => hir::Type::Pack,
                 BaseType::File => todo!(),
                 BaseType::Var(_) => {
-                    eprintln!("warning: any type");
+                    eprintln!("warning: any type"); // TODO will get templated
                     hir::Type::Any
                 }
                 BaseType::Func => {

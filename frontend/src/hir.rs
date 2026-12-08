@@ -1,4 +1,7 @@
-#![allow(unused)]
+use std::io::Write;
+use serde_json::json;
+
+use crate::err::CompileError;
 
 pub struct Program {
     pub funcs: Vec<Func>,
@@ -24,6 +27,7 @@ pub struct Bind {
     pub typ: Type,
 }
 
+#[allow(unused)]
 pub enum Usage {
     Unused,
     Maybe,
@@ -74,6 +78,238 @@ pub enum Expr {
     Unit,
     World,
     Error,
+}
+
+impl Program {
+    pub fn emit_json<W: Write>(&self, w: W) -> Result<(), CompileError> {
+        serde_json::to_writer(w, &self.to_json())
+            .map_err(|_| CompileError::Json)
+    }
+
+    pub fn emit_json_pretty<W: Write>(&self, w: W) -> Result<(), CompileError> {
+        serde_json::to_writer_pretty(w, &self.to_json())
+            .map_err(|_| CompileError::Json)
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        let funcs: Vec<_> = self.funcs.iter().map(|f| f.to_json()).collect();
+        let cafs: Vec<_> = self.cafs.iter().map(|c| c.to_json()).collect();
+        json!({
+            "funcs": funcs,
+            "cafs": cafs,
+        })
+    }
+}
+
+impl Func {
+    fn to_json(&self) -> serde_json::Value {
+        let args: Vec<_> = self.args.iter().map(|a| a.to_json()).collect();
+        json!({
+            "name": self.name,
+            "args": args,
+            "ret": self.tret.to_json(),
+            "body": self.body.to_json(),
+        })
+    }
+}
+
+impl Caf {
+    fn to_json(&self) -> serde_json::Value {
+        json!({
+            "name": self.name,
+            "ret": self.typ.to_json(),
+            "body": self.body.to_json(),
+        })
+    }
+}
+
+impl Bind {
+    fn to_json(&self) -> serde_json::Value {
+        json!({
+            "loc": self.lcl,
+            "usage": self.usage.to_json(),
+            "type": self.typ.to_json(),
+        })
+    }
+}
+
+impl Usage {
+    fn to_json(&self) -> serde_json::Value {
+        match self {
+            Usage::Unused => json!("0"),
+            Usage::Maybe => json!("?"),
+            Usage::Once => json!("1"),
+            Usage::Strict => json!("S"),
+            Usage::Lazy => json!("L"),
+        }
+    }
+}
+
+impl Type {
+    fn to_json(&self) -> serde_json::Value {
+        match self {
+            Type::Func(args, ret) => {
+                let args: Vec<_> = args.iter().map(|a| a.to_json()).collect();
+                json!({
+                    "name": "function",
+                    "args": args,
+                    "ret": ret.to_json(),
+                })
+            }
+            Type::Bool => json!({"name": "i1"}),
+            Type::Char => json!({"name": "i8"}),
+            Type::I32 => json!({"name": "i32"}),
+            Type::I64 => json!({"name": "i64"}),
+            Type::F32 => json!({"name": "f32"}),
+            Type::F64 => json!({"name": "f64"}),
+            Type::Unit => json!({"name": "unit"}),
+            Type::World => json!({"name": "world"}),
+            Type::Pack => json!({"name": "pack"}),
+            Type::Any => json!({"name": "any"}),
+        }
+    }
+}
+
+impl TExpr {
+    fn to_json(&self) -> serde_json::Value {
+        match &self.expr {
+            Expr::Func(name) => {
+                json!({
+                    "expr": "func",
+                    "type": self.typ.to_json(),
+                    "name": name,
+                })
+            }
+            Expr::Caf(name) => {
+                json!({
+                    "expr": "caf",
+                    "type": self.typ.to_json(),
+                    "name": name,
+                })
+            }
+            Expr::Blt(name) => {
+                json!({
+                    "expr": "blt",
+                    "type": self.typ.to_json(),
+                    "name": name,
+                })
+            }
+            Expr::Loc(lcl) => {
+                json!({
+                    "expr": "loc",
+                    "type": self.typ.to_json(),
+                    "loc": lcl,
+                })
+            }
+            Expr::App(func, args) => {
+                let args: Vec<_> = args.iter().map(|a| a.to_json()).collect();
+                json!({
+                    "expr": "app",
+                    "type": self.typ.to_json(),
+                    "func": func.to_json(),
+                    "args": args,
+                })
+            }
+            Expr::Let(bind, expr, body) => {
+                json!({
+                    "expr": "let",
+                    "type": self.typ.to_json(),
+                    "loc": bind.to_json(),
+                    "bind": expr.to_json(),
+                    "body": body.to_json(),
+                })
+            }
+            Expr::If(cond, then, els) => {
+                json!({
+                    "expr": "if",
+                    "type": self.typ.to_json(),
+                    "cond": cond.to_json(),
+                    "then": then.to_json(),
+                    "else": els.to_json(),
+                })
+            }
+            Expr::Match(scrut, alts) => {
+                let alts: Vec<_> = alts.iter().map(|(tag, binds, expr)| {
+                    let binds: Vec<_> = binds.iter().map(|b| b.to_json()).collect();
+                    json!({
+                        "tag": tag,
+                        "binds": binds,
+                        "body": expr.to_json(),
+                    })
+                }).collect();
+                json!({
+                    "expr": "match",
+                    "type": self.typ.to_json(),
+                    "scrutinee": scrut.to_json(),
+                    "alts": alts,
+                })
+            }
+            Expr::Pack(tag, arity) => {
+                json!({
+                    "expr": "pack",
+                    "type": self.typ.to_json(),
+                    "tag": tag,
+                    "arity": arity,
+                })
+            }
+            Expr::I32(val) => {
+                json!({
+                    "expr": "i32",
+                    "val": val,
+                })
+            }
+            Expr::I64(val) => {
+                json!({
+                    "expr": "i64",
+                    "val": val,
+                })
+            }
+            Expr::F32(val) => {
+                json!({
+                    "expr": "f32",
+                    "val": val,
+                })
+            }
+            Expr::F64(val) => {
+                json!({
+                    "expr": "f64",
+                    "val": val,
+                })
+            }
+            Expr::Char(val) => {
+                json!({
+                    "expr": "char",
+                    "val": val,
+                })
+            }
+            Expr::True => {
+                json!({
+                    "expr": "true",
+                })
+            }
+            Expr::False => {
+                json!({
+                    "expr": "false",
+                })
+            }
+            Expr::Unit => {
+                json!({
+                    "expr": "unit",
+                })
+            }
+            Expr::World => {
+                json!({
+                    "expr": "world",
+                })
+            }
+            Expr::Error => {
+                json!({
+                    "expr": "error",
+                    "type": self.typ.to_json(),
+                })
+            }
+        }
+    }
 }
 
 impl std::fmt::Display for Program {
