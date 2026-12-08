@@ -26,8 +26,6 @@ struct FuncyToRuntimePass : impl::FuncyToRuntimeBase<FuncyToRuntimePass> {
     ::mlir::MLIRContext &ctx = getContext();
     ::mlir::ConversionTarget target(ctx);
     target.addLegalDialect<::mlir::LLVM::LLVMDialect>();
-
-    funcy_test();
   }
 };
 } // namespace
