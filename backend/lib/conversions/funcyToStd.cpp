@@ -240,6 +240,30 @@ struct MatmulLowering : ::mlir::OpConversionPattern<funcyd::funcyMatMulOp> {
   }
 };
 
+struct TransposeLowering
+    : ::mlir::OpConversionPattern<funcyd::funcyTransposeOp> {
+  using ::mlir::OpConversionPattern<
+      funcyd::funcyTransposeOp>::OpConversionPattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyTransposeOp op,
+                  funcyd::funcyTransposeOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Replace with tensor transpose */
+    ::mlir::RankedTensorType resultType =
+        ::llvm::cast<::mlir::RankedTensorType>(op.getType());
+    ::mlir::Value init = ::mlir::tensor::EmptyOp::create(
+        rewriter, op->getLoc(), resultType.getShape(),
+        resultType.getElementType());
+    ::mlir::linalg::TransposeOp transposeOp =
+        ::mlir::linalg::TransposeOp::create(rewriter, op->getLoc(),
+                                            adaptor.getArg(), init,
+                                            ::llvm::ArrayRef<int64_t>{1, 0});
+    rewriter.replaceOp(op, transposeOp);
+    return ::mlir::success();
+  }
+};
+
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
     ::mlir::MLIRContext &ctx = getContext();
@@ -261,7 +285,6 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
     // target.addIllegalOp<
 
     //     funcyd::funcyHadamardProdOp, funcyd::funcyNotOp,
-    //     funcyd::funcyTransposeOp,
     //     funcyd::funcyReshapeOp, funcyd::funcySliceOp, funcyd::funcyMapOp,
     //     funcyd::funcyFoldOp>();
     // clang-format off
@@ -288,7 +311,9 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       /* Cast op */
       funcyd::funcyCastOp,
       /* Matmul op */
-      funcyd::funcyMatMulOp
+      funcyd::funcyMatMulOp,
+      /* Transpose op */
+      funcyd::funcyTransposeOp
       >();
     // clang-format on
 
@@ -328,7 +353,9 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       /* Cast op */
       CastLowering,
       /* Matmul op*/
-      MatmulLowering
+      MatmulLowering,
+      /* Transpose op */
+      TransposeLowering
       // clang-format on
       >(patterns.getContext());
 }
