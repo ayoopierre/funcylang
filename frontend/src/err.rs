@@ -129,6 +129,8 @@ pub enum CompileError {
     Type(String),
 
     Context(Loc, &'static str, Box<CompileError>),
+
+    Json,
 }
 
 impl std::fmt::Display for CompileError {
@@ -272,6 +274,9 @@ impl std::fmt::Display for CompileError {
                 write!(f, "{}", e)?;
                 writeln!(f, "{}", format!("in {}:", decl).red())?;
                 write!(f, "{:#}", loc)
+            }
+            CompileError::Json => {
+                write!(f, "{}", "error: emitting json failed".red())
             }
         }
     }

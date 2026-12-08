@@ -39,10 +39,14 @@ struct Options {
     #[arg(long)]
     pfuncs: bool,
 
-    /// Compile with the (limited) rust backend
-    #[cfg(feature = "backend")]
+    /// Pretty-print output JSON
     #[arg(long)]
-    rustbackend: bool
+    pretty: bool,
+
+    // /// Compile with the (limited) rust backend
+    // #[cfg(feature = "backend")]
+    // #[arg(long)]
+    // rustbackend: bool
 }
 
 pub fn parse_file(name: OsString, parsed: &mut HashSet<OsString>, prog: &mut ast::Program) -> Result<(), CompileError> {
@@ -108,10 +112,16 @@ fn run() -> Result<(), CompileError> {
         eprint!("{}", prog);
     }
 
-    #[cfg(feature = "backend")]
-    if opts.rustbackend {
-        // call backend
+    let stream = std::io::stdout();
+    if opts.pretty {
+        prog.emit_json_pretty(stream)?;
+    } else {
+        prog.emit_json(stream)?;
     }
+
+    // #[cfg(feature = "backend")]
+    // if opts.rustbackend {
+    // }
 
     //eprintln!("output: {}", outfile.display());
 
