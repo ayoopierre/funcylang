@@ -20,6 +20,17 @@ namespace funcy {
 #include <funcy/conversions/Passes.h.inc>
 
 namespace {
+static ::mlir::LLVM::LLVMFuncOp
+getOrDeclareRuntimeFunction(::mlir::ConversionPatternRewriter &rewriter,
+                            ::mlir::Location loc, ::mlir::ModuleOp module,
+                            ::llvm::StringRef name, ::mlir::Type resultType,
+                            ::mlir::ValueRange args, bool noReturn = false) {
+  ::mlir::OpBuilder::InsertionGuard guard(rewriter);
+  rewriter.setInsertionPointToStart(module->getBlock());
+  llvm_unreachable("Not implemented");
+  //   return ::mlir::LLVM::LLVMFuncOp::create(rewriter, loc, name, );
+};
+
 struct FuncyToRuntimeTypeConverter : ::mlir::TypeConverter {
   FuncyToRuntimeTypeConverter(::mlir::MLIRContext &ctx) : ctx(ctx) {
     /* On unknowne type basically noop */
@@ -30,10 +41,12 @@ struct FuncyToRuntimeTypeConverter : ::mlir::TypeConverter {
     addConversion([&](funcyd::ClosureType) {
       return ::mlir::LLVM::LLVMPointerType::get(&this->ctx);
     });
-    addConversion(
-        [&](funcyd::WorldType) { return ::mlir::IntegerType::get(&this->ctx, 8); });
-    addConversion(
-        [&](funcyd::WorldType) { return ::mlir::IntegerType::get(&this->ctx, 8); });
+    addConversion([&](funcyd::WorldType) {
+      return ::mlir::IntegerType::get(&this->ctx, 8);
+    });
+    addConversion([&](funcyd::WorldType) {
+      return ::mlir::IntegerType::get(&this->ctx, 8);
+    });
 
     /* Those type should never reach this point */
     addConversion([](funcyd::AnyType) { return ::mlir::Type(); });
