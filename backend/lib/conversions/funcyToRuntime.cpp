@@ -10,6 +10,8 @@
 #include <mlir/Dialect/SCF/IR/SCF.h>
 #include <mlir/Transforms/DialectConversion.h>
 
+#include <funcy_rt.h>
+
 #include <type_traits>
 
 namespace funcy {
@@ -24,6 +26,8 @@ struct FuncyToRuntimePass : impl::FuncyToRuntimeBase<FuncyToRuntimePass> {
     ::mlir::MLIRContext &ctx = getContext();
     ::mlir::ConversionTarget target(ctx);
     target.addLegalDialect<::mlir::LLVM::LLVMDialect>();
+
+    funcy_test();
   }
 };
 } // namespace

@@ -71,6 +71,11 @@ add_library(funcy::conversions ALIAS funcy_conversions)
 funcy_target_defaults(funcy_conversions)
 target_link_libraries(funcy_conversions PUBLIC funcy_backend funcy_dialect)
 
+# Lowering may already need runtime ABI
+add_subdirectory(runtime/)
+# We need just funcyrt (only actual funcylang binaries may link agains funcytr-main)
+add_library(funcy::runtime ALIAS funcyrt)
+
 # We seperate the hir to mlir conversion library from lowering library
 add_library(funcy_lowering 
   lib/conversions/funcyToStd.cpp
@@ -81,6 +86,7 @@ add_dependencies(funcy_lowering FuncyConversionPassIncGen)
 funcy_target_defaults(funcy_lowering)
 target_link_libraries(funcy_lowering PUBLIC
   funcy_dialect
+  funcyrt
   MLIRArithDialect
   MLIRControlFlowDialect
   MLIRLinalgDialect
@@ -118,7 +124,7 @@ add_custom_target(check-funcy
   DEPENDS funcy-opt funcy-import
   USES_TERMINAL)
 
-install(TARGETS funcy_backend funcy-import
+install(TARGETS funcy_backend funcy-import funcy-opt
   EXPORT funcy-backend-targets
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
