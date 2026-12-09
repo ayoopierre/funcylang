@@ -26,6 +26,22 @@ namespace funcy {
       ::llvm::ArrayRef<::mlir::LLVM::GEPArg>{0, static_cast<int32_t>(index)});
 }
 
+::mlir::LLVM::LLVMStructType envType(::mlir::MLIRContext *ctx,
+                                     ::mlir::TypeRange captures) {
+  ::llvm::SmallVector<::mlir::Type> fields{
+      ::mlir::LLVM::LLVMPointerType::get(ctx)};
+  ::llvm::append_range(fields, captures);
+  return ::mlir::LLVM::LLVMStructType::getLiteral(ctx, fields);
+}
+
+::mlir::Value emitLoadField(::mlir::OpBuilder &builder, ::mlir::Location loc,
+                            ::mlir::LLVM::LLVMStructType type,
+                            ::mlir::Value base, unsigned index) {
+  ::mlir::Value fieldPtr = emitFieldPtr(builder, loc, type, base, index);
+  return ::mlir::LLVM::LoadOp::create(builder, loc, type.getBody()[index],
+                                      fieldPtr);
+}
+
 ::mlir::Value castIfNeeded(::mlir::OpBuilder &builder, ::mlir::Location loc,
                            ::mlir::Value value, ::mlir::Type to) {
   if (value.getType() == to)
