@@ -1,0 +1,48 @@
+#include <funcy/conversions/runtime/runtimeAbi.h>
+
+#include <mlir/IR/BuiltinOps.h>
+
+namespace funcy {
+
+::mlir::Value emitSizeOf(::mlir::OpBuilder &builder, ::mlir::Location loc,
+                         ::mlir::Type type) {
+  ::mlir::LLVM::LLVMPointerType ptrType =
+      ::mlir::LLVM::LLVMPointerType::get(builder.getContext());
+  ::mlir::Value null = ::mlir::LLVM::ZeroOp::create(builder, loc, ptrType);
+  ::mlir::Value end =
+      ::mlir::LLVM::GEPOp::create(builder, loc, ptrType, type, null,
+                                  ::llvm::ArrayRef<::mlir::LLVM::GEPArg>{1});
+  return ::mlir::LLVM::PtrToIntOp::create(builder, loc, builder.getI64Type(),
+                                          end);
+}
+
+::mlir::Value emitFieldPtr(::mlir::OpBuilder &builder, ::mlir::Location loc,
+                           ::mlir::LLVM::LLVMStructType type,
+                           ::mlir::Value base, unsigned index) {
+  ::mlir::LLVM::LLVMPointerType pointerType =
+      ::mlir::LLVM::LLVMPointerType::get(builder.getContext());
+  return ::mlir::LLVM::GEPOp::create(
+      builder, loc, pointerType, type, base,
+      ::llvm::ArrayRef<::mlir::LLVM::GEPArg>{0, static_cast<int32_t>(index)});
+}
+
+::mlir::Value castIfNeeded(::mlir::OpBuilder &builder, ::mlir::Location loc,
+                           ::mlir::Value value, ::mlir::Type to) {
+  if (value.getType() == to)
+    return value;
+  return ::mlir::UnrealizedConversionCastOp::create(builder, loc, to, value)
+      .getResult(0);
+}
+
+::std::string formatRuntimeMessage(::mlir::Location loc,
+                                   ::llvm::StringRef waht) {
+  std::string out;
+  ::llvm::raw_string_ostream os(out);
+  if (auto fileLoc = loc->findInstanceOf<::mlir::FileLineColLoc>()) {
+    os << fileLoc.getFilename().getValue() << ":" << fileLoc.getLine() << ":"
+       << fileLoc.getColumn() << ": ";
+  }
+  os << waht;
+  return out;
+}
+} // namespace funcy

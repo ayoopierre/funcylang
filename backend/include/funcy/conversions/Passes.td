@@ -36,7 +36,10 @@ def FuncyRuntimePrepare : Pass<"funcy-rt-prepare", "::mlir::ModuleOp"> {
     }];
 
     let dependentDialects = [
-        "::mlir::LLVM::LLVMDialect"
+        "::mlir::LLVM::LLVMDialect",
+        "::mlir::func::FuncDialect",
+        "::mlir::scf::SCFDialect",
+        "::mlir::arith::ArithDialect"
     ];
 }
 

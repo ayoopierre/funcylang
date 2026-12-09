@@ -77,11 +77,13 @@ add_subdirectory(runtime/)
 add_library(funcy::runtime ALIAS funcyrt)
 
 # We seperate the hir to mlir conversion library from lowering library
+file(GLOB_RECURSE FUNCY_LOWER_SRCS
+    "lib/conversions/*.cpp"
+    "lib/conversions/runtime/*.cpp"
+)
+
 add_library(funcy_lowering 
-  lib/conversions/funcyToStd.cpp
-  lib/conversions/funcyRuntimePrepare.cpp
-  lib/conversions/funcyToRuntime.cpp
-  lib/conversions/funcyRuntimeFinalize.cpp
+  ${FUNCY_LOWER_SRCS}
 )
 add_library(funcy::lowering ALIAS funcy_lowering)
 add_dependencies(funcy_lowering FuncyConversionPassIncGen)
