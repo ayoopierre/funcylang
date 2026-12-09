@@ -218,13 +218,43 @@ Can only appear as the left side of an *app* expression with the number of argum
 	"arity": k
 }
 ```
-## *int*
+## *i32*
 Literal expression, returns an integer value.
 
 **Typing:** always `i32` (no `"type"` field). **Lowering:** `funcy.const_i32`.
 ```json
 {
-	"expr": "int",
+	"expr": "i32",
+	"val": n
+}
+```
+## *i64*
+Literal expression, returns an integer value.
+
+**Typing:** always `i64` (no `"type"` field). **Lowering:** `funcy.const_i64`.
+```json
+{
+	"expr": "i64",
+	"val": n
+}
+```
+## *f32*
+Literal expression, returns a floating point value.
+
+**Typing:** always `f32` (no `"type"` field). **Lowering:** `funcy.const_f32`.
+```json
+{
+	"expr": "f32",
+	"val": n
+}
+```
+## *f64*
+Literal expression, returns a floating point value.
+
+**Typing:** always `f64` (no `"type"` field). **Lowering:** `funcy.const_f64`.
+```json
+{
+	"expr": "f64",
 	"val": n
 }
 ```
