@@ -11,6 +11,8 @@
 #include <mlir/Dialect/LLVMIR/LLVMDialect.h>
 #include <mlir/Dialect/SCF/IR/SCF.h>
 
+#include <llvm/ADT/StringSet.h>
+
 namespace funcy {
 
 #define GEN_PASS_DEF_FUNCYRUNTIMEPREPARE
@@ -20,9 +22,18 @@ namespace {
 /* Names of the symbols a CAF `x` becomes (doc 06 §7.2: '$' cannot appear in a
    user identifier). Used for both definitions and references. */
 std::string cafValName(::llvm::StringRef caf) { return (caf + "$val").str(); }
-std::string cafStateName(::llvm::StringRef caf) { return (caf + "$state").str(); }
+std::string cafStateName(::llvm::StringRef caf) {
+  return (caf + "$state").str();
+}
 std::string cafInitName(::llvm::StringRef caf) { return (caf + "$init").str(); }
-std::string cafGetterName(::llvm::StringRef caf) { return (caf + "$get").str(); }
+std::string cafGetterName(::llvm::StringRef caf) {
+  return (caf + "$get").str();
+}
+
+/* Trampoline for `closure_create @callee(c1..ck)`: callee$clo<k>. */
+std::string trampolineName(::llvm::StringRef callee, size_t captures) {
+  return (callee + "$clo" + ::llvm::Twine(captures)).str();
+}
 
 struct FuncyRuntimePreparePass
     : impl::FuncyRuntimePrepareBase<FuncyRuntimePreparePass> {
@@ -68,7 +79,8 @@ struct FuncyRuntimePreparePass
     ::mlir::OpBuilder::InsertionGuard guard(rewriter);
     rewriter.createBlock(&getter.getBody());
 
-    ::mlir::Value statePtr = ::mlir::LLVM::AddressOfOp::create(rewriter, loc, state);
+    ::mlir::Value statePtr =
+        ::mlir::LLVM::AddressOfOp::create(rewriter, loc, state);
     ::mlir::Value stateVal =
         ::mlir::LLVM::LoadOp::create(rewriter, loc, abi.i8Ty, statePtr);
     ::mlir::Value evaluating = ::mlir::arith::ConstantOp::create(
@@ -86,7 +98,8 @@ struct FuncyRuntimePreparePass
       rewriter.setInsertionPoint(ifNotReady.thenBlock()->getTerminator());
 
       ::mlir::Value busy = ::mlir::arith::CmpIOp::create(
-          rewriter, loc, ::mlir::arith::CmpIPredicate::eq, stateVal, evaluating);
+          rewriter, loc, ::mlir::arith::CmpIPredicate::eq, stateVal,
+          evaluating);
       auto ifBusy = ::mlir::scf::IfOp::create(rewriter, loc, busy,
                                               /*withElseRegion=*/false);
       {
@@ -96,17 +109,20 @@ struct FuncyRuntimePreparePass
       }
 
       ::mlir::LLVM::StoreOp::create(rewriter, loc, evaluating, statePtr);
-      ::mlir::Value value =
-          ::mlir::func::CallOp::create(rewriter, loc, init, ::mlir::ValueRange{})
-              .getResult(0);
-      ::mlir::Value valPtr = ::mlir::LLVM::AddressOfOp::create(rewriter, loc, val);
+      ::mlir::Value value = ::mlir::func::CallOp::create(rewriter, loc, init,
+                                                         ::mlir::ValueRange{})
+                                .getResult(0);
+      ::mlir::Value valPtr =
+          ::mlir::LLVM::AddressOfOp::create(rewriter, loc, val);
       ::mlir::LLVM::StoreOp::create(
-          rewriter, loc, castIfNeeded(rewriter, loc, value, storedType), valPtr);
+          rewriter, loc, castIfNeeded(rewriter, loc, value, storedType),
+          valPtr);
       ::mlir::LLVM::StoreOp::create(rewriter, loc, ready, statePtr);
     }
 
     /* Back in the entry block, right after the outer scf.if. */
-    ::mlir::Value valPtr = ::mlir::LLVM::AddressOfOp::create(rewriter, loc, val);
+    ::mlir::Value valPtr =
+        ::mlir::LLVM::AddressOfOp::create(rewriter, loc, val);
     ::mlir::Value stored =
         ::mlir::LLVM::LoadOp::create(rewriter, loc, storedType, valPtr);
     ::mlir::func::ReturnOp::create(
@@ -122,9 +138,9 @@ struct FuncyRuntimePreparePass
     ::llvm::StringRef name = caf.getSymName();
     ::mlir::Type resultType = caf.getType();
     ::mlir::Type llvmType = typeConverter.convertType(resultType);
-    auto fnType = ::mlir::FunctionType::get(rewriter.getContext(),
-                                            ::mlir::TypeRange{},
-                                            ::mlir::TypeRange{resultType});
+    auto fnType =
+        ::mlir::FunctionType::get(rewriter.getContext(), ::mlir::TypeRange{},
+                                  ::mlir::TypeRange{resultType});
 
     ::mlir::FailureOr<::mlir::LLVM::GlobalOp> val =
         moduleBuilder.createZeroGlobal(loc, cafValName(name), llvmType);
@@ -197,6 +213,82 @@ struct FuncyRuntimePreparePass
     return ::mlir::success();
   }
 
+  ::mlir::LogicalResult
+  createTrampolines(ModuleBuilder &moduleBuilder,
+                    const FuncyToRuntimeTypeConverter &typeConverter) {
+    ::llvm::SmallVector<funcyd::funcyClosureCreateOp> creates;
+    moduleBuilder.getModule()->walk([&](funcyd::funcyClosureCreateOp create) {
+      creates.push_back(create);
+    });
+
+    ::llvm::StringSet<> done;
+    for (funcyd::funcyClosureCreateOp create : creates) {
+      std::string name =
+          trampolineName(create.getCallable(), create.getCaptures().size());
+      if (!done.insert(name).second)
+        continue;
+      if (::mlir::failed(
+              createTrampoline(moduleBuilder, typeConverter, create, name)))
+        return ::mlir::failure();
+    }
+    return ::mlir::success();
+  }
+
+  /* Creates `name(env, rest...) -> results`, funcy-typed:
+       load captures from env {ptr code, c1..ck}; return callee(c1..ck, rest...)
+     All types come from the closure_create op; the callee is never looked up,
+     so it may also be an extern. */
+  ::mlir::LogicalResult
+  createTrampoline(ModuleBuilder &moduleBuilder,
+                   const FuncyToRuntimeTypeConverter &typeConverter,
+                   funcyd::funcyClosureCreateOp create, ::llvm::StringRef name) {
+    ::mlir::IRRewriter &rewriter = moduleBuilder.getRewriter();
+    const RuntimeAbi &abi = moduleBuilder.getAbi();
+    ::mlir::MLIRContext *ctx = rewriter.getContext();
+    ::mlir::Location loc = create.getLoc();
+    ::mlir::FunctionType remaining =
+        ::llvm::cast<funcyd::ClosureType>(create.getType()).getSignature();
+
+    /* Env layout uses the converted (LLVM) capture types. */
+    ::mlir::TypeRange captureTypes = create.getCaptures().getTypes();
+    ::llvm::SmallVector<::mlir::Type> storedCaptureTypes;
+    if (::mlir::failed(
+            typeConverter.convertTypes(captureTypes, storedCaptureTypes)) ||
+        ::llvm::any_of(storedCaptureTypes, [](::mlir::Type t) {
+          return !::mlir::LLVM::isCompatibleType(t);
+        }))
+      return create.emitError("unsupported closure capture type");
+
+    ::llvm::SmallVector<::mlir::Type> inputs{abi.ptrTy};
+    ::llvm::append_range(inputs, remaining.getInputs());
+    auto type = ::mlir::FunctionType::get(ctx, inputs, remaining.getResults());
+
+    ::mlir::FailureOr<::mlir::func::FuncOp> trampoline =
+        moduleBuilder.createFunc(loc, name, type);
+    if (::mlir::failed(trampoline))
+      return ::mlir::failure();
+    trampoline->setPrivate();
+
+    ::mlir::OpBuilder::InsertionGuard guard(rewriter);
+    ::llvm::SmallVector<::mlir::Location> argLocs(inputs.size(), loc);
+    ::mlir::Block *entry = rewriter.createBlock(&trampoline->getBody(), {},
+                                                inputs, argLocs);
+    ::mlir::Value env = entry->getArgument(0);
+
+    auto envTy = envType(ctx, storedCaptureTypes);
+    ::llvm::SmallVector<::mlir::Value> callArgs;
+    for (auto [i, captureType] : ::llvm::enumerate(captureTypes)) {
+      ::mlir::Value stored = emitLoadField(rewriter, loc, envTy, env, i + 1);
+      callArgs.push_back(castIfNeeded(rewriter, loc, stored, captureType));
+    }
+    ::llvm::append_range(callArgs, entry->getArguments().drop_front());
+
+    auto call = ::mlir::func::CallOp::create(
+        rewriter, loc, create.getCallable(), remaining.getResults(), callArgs);
+    ::mlir::func::ReturnOp::create(rewriter, loc, call.getResults());
+    return ::mlir::success();
+  }
+
   void runOnOperation() override {
     ::mlir::ModuleOp module = getOperation();
     RuntimeAbi abi(&getContext());
@@ -205,8 +297,8 @@ struct FuncyRuntimePreparePass
     ModuleBuilder moduleBuilder(module, abi);
     if (::mlir::failed(moduleBuilder.declareRuntimeFunctions()) ||
         ::mlir::failed(attachMessages(moduleBuilder)) ||
-        ::mlir::failed(lowerCafs(moduleBuilder, typeConverter)))
-
+        ::mlir::failed(lowerCafs(moduleBuilder, typeConverter)) ||
+        ::mlir::failed(createTrampolines(moduleBuilder, typeConverter)))
       return signalPassFailure();
   }
 };
