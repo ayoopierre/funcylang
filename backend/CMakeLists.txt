@@ -93,8 +93,14 @@ target_link_libraries(funcy_lowering PUBLIC
   funcyrt
   MLIRArithDialect
   MLIRControlFlowDialect
+  MLIRFuncDialect
+  MLIRFuncTransforms
+  MLIRLLVMDialect
   MLIRLinalgDialect
+  MLIRSCFDialect
+  MLIRSCFTransforms
   MLIRTensorDialect
+  MLIRUBDialect
   MLIRTransforms
   MLIRPass
 )

@@ -34,4 +34,12 @@ void emitStoreField(::mlir::OpBuilder &b, ::mlir::Location loc,
                            ::mlir::Value v, ::mlir::Type to);
 
 std::string formatRuntimeMessage(::mlir::Location loc, ::llvm::StringRef what);
+
+/* Discardable attribute set by funcy-rt-prepare on funcy.error/funcy.match:
+   FlatSymbolRefAttr to the message string global. */
+inline constexpr ::llvm::StringLiteral kRtMsgAttr = "funcy.rt_msg";
+
+/* Trampoline for `closure_create @callee(c1..ck)`: callee$clo<k>. Shared by
+   funcy-rt-prepare (definition) and funcy-to-rt (reference). */
+std::string trampolineName(::llvm::StringRef callee, size_t captures);
 } // namespace funcy

@@ -72,6 +72,10 @@ void emitStoreField(::mlir::OpBuilder &builder, ::mlir::Location loc,
       .getResult(0);
 }
 
+std::string trampolineName(::llvm::StringRef callee, size_t captures) {
+  return (callee + "$clo" + ::llvm::Twine(captures)).str();
+}
+
 ::std::string formatRuntimeMessage(::mlir::Location loc,
                                    ::llvm::StringRef waht) {
   std::string out;
