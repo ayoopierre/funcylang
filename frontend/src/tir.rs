@@ -1290,12 +1290,25 @@ impl Context {
         let mut funcs = Vec::new();
         let mut cafs = Vec::new();
 
+        let mut renamemap = HashMap::new();
+        let mut i = 0u64;
+        for (name, _) in self.funcs.iter() {
+            if !name.chars().next().unwrap().is_ascii_alphabetic() {
+                renamemap.insert(name.clone(), format!("_func_{}", i));
+                i += 1;
+            }
+        }
+
         for (name, func) in self.funcs.iter() {
             // TODO template functions
-            let body = self.emit_expr(&func.body);
+            let body = self.emit_expr(&func.body, &renamemap);
             let ptyp = self.functypes.get(name).unwrap().as_ref().unwrap();
             let typ = self.emit_type(&ptyp.typ, func.args.len());
-            let name = name.clone();
+            let name = if let Some(newname) = renamemap.get(name) {
+                newname.clone()
+            } else {
+                name.clone()
+            };
 
             if func.args.len() == 0 {
                 let caf = hir::Caf { name, typ, body };
@@ -1323,31 +1336,36 @@ impl Context {
         hir::Program { funcs, cafs }
     }
 
-    fn emit_expr(&self, texpr: &TExpr) -> hir::TExpr {
+    fn emit_expr(&self, texpr: &TExpr, renamemap: &HashMap<String, String>) -> hir::TExpr {
         let typ = self.emit_type(texpr.typ.as_ref().unwrap(), 0);
         let expr = match &texpr.expr {
             Expr::Fun(name) => {
                 let (_, func) = self.funcs.iter().find(|(fname, _)| {
                     fname == name
-                }).unwrap(); // TODO need to emit constructors
-                if func.args.len() == 0 {
-                    hir::Expr::Caf(name.clone())
+                }).unwrap();
+                let name = if let Some(newname) = renamemap.get(name) {
+                    newname.clone()
                 } else {
-                    hir::Expr::Func(name.clone())
+                    name.clone()
+                };
+                if func.args.len() == 0 {
+                    hir::Expr::Caf(name)
+                } else {
+                    hir::Expr::Func(name)
                 }
             }
             Expr::App(fun, arg) => {
                 // TODO split based on arity
                 let mut fun = &*fun;
-                let arg = self.emit_expr(arg);
+                let arg = self.emit_expr(arg, renamemap);
                 let mut args = vec![arg];
                 while let Expr::App(inner, arg) = &fun.expr {
-                    let arg = self.emit_expr(arg);
+                    let arg = self.emit_expr(arg, renamemap);
                     args.push(arg);
                     fun = inner;
                 }
                 args.reverse();
-                let fun = self.emit_expr(fun).into();
+                let fun = self.emit_expr(fun, renamemap).into();
                 hir::Expr::App(fun, args)
             }
             Expr::Let(pat, expr, body) => {
@@ -1358,34 +1376,34 @@ impl Context {
                         typ,
                         usage: hir::Usage::Lazy,
                     };
-                    let expr = self.emit_expr(expr).into();
-                    let body = self.emit_expr(body).into();
+                    let expr = self.emit_expr(expr, renamemap).into();
+                    let body = self.emit_expr(body, renamemap).into();
                     hir::Expr::Let(bind, expr, body)
                 } else {
                     unreachable!()
                 }
             }
             Expr::Match(scrut, alts) => {
-                let scrut = self.emit_expr(scrut).into();
+                let scrut = self.emit_expr(scrut, renamemap).into();
                 let mut newalts = Vec::new();
                 for (pat, expr) in alts.iter() {
                     let (tag, binds) = self.emit_alt(pat);
-                    let expr = self.emit_expr(expr);
+                    let expr = self.emit_expr(expr, renamemap);
                     newalts.push((tag, binds, expr));
                 }
                 hir::Expr::Match(scrut, newalts)
             }
             Expr::If(cond, then, els) => {
-                let cond = self.emit_expr(cond).into();
-                let then = self.emit_expr(then).into();
-                let els = self.emit_expr(els).into();
+                let cond = self.emit_expr(cond, renamemap).into();
+                let then = self.emit_expr(then, renamemap).into();
+                let els = self.emit_expr(els, renamemap).into();
                 hir::Expr::If(cond, then, els)
             }
             Expr::Tpl(fields) => {
                 let mut args = Vec::new();
                 let mut targs = Vec::new();
                 for field in fields.iter() {
-                    let arg = self.emit_expr(field);
+                    let arg = self.emit_expr(field, renamemap);
                     targs.push(arg.typ.clone());
                     args.push(arg);
                 }
