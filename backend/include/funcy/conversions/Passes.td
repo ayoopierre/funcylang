@@ -59,7 +59,8 @@ def FuncyToRuntime : Pass<"funcy-to-rt", "::mlir::ModuleOp"> {
         "::mlir::scf::SCFDialect",
         "::mlir::func::FuncDialect",
         "::mlir::arith::ArithDialect",
-        "::mlir::LLVM::LLVMDialect"
+        "::mlir::LLVM::LLVMDialect",
+        "::mlir::ub::UBDialect"
     ];
 }
 

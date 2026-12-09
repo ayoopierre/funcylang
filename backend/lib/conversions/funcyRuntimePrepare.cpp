@@ -30,11 +30,6 @@ std::string cafGetterName(::llvm::StringRef caf) {
   return (caf + "$get").str();
 }
 
-/* Trampoline for `closure_create @callee(c1..ck)`: callee$clo<k>. */
-std::string trampolineName(::llvm::StringRef callee, size_t captures) {
-  return (callee + "$clo" + ::llvm::Twine(captures)).str();
-}
-
 struct FuncyRuntimePreparePass
     : impl::FuncyRuntimePrepareBase<FuncyRuntimePreparePass> {
 
@@ -51,7 +46,7 @@ struct FuncyRuntimePreparePass
                                    ? "non-exhaustive match"
                                    : "op.error";
       op->setAttr(
-          "funcy.rt_msg",
+          kRtMsgAttr,
           moduleBuilder.internString(formatRuntimeMessage(op->getLoc(), what)));
     }
     return ::mlir::success();
