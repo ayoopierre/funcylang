@@ -28,6 +28,18 @@ def FuncyToStd : Pass<"funcy-to-std", "::mlir::ModuleOp"> {
     ];
 }
 
+def FuncyRuntimePrepare : Pass<"funcy-rt-prepare", "::mlir::ModuleOp"> {
+    let summary = "Prepare module op for runtime pass";
+    let description = [{
+        Perform part of structural changes. Creates
+        module level symbols.
+    }];
+
+    let dependentDialects = [
+        "::mlir::LLVM::LLVMDialect"
+    ];
+}
+
 def FuncyToRuntime : Pass<"funcy-to-rt", "::mlir::ModuleOp"> {
     let summary = "Lower funcy builtin ops to runtime utilities";
     let description = [{
@@ -44,6 +56,17 @@ def FuncyToRuntime : Pass<"funcy-to-rt", "::mlir::ModuleOp"> {
         "::mlir::scf::SCFDialect",
         "::mlir::func::FuncDialect",
         "::mlir::arith::ArithDialect",
+        "::mlir::LLVM::LLVMDialect"
+    ];
+}
+
+def FuncyRuntimeFinalize : Pass<"funcy-rt-finalize", "::mlir::ModuleOp"> {
+    let summary = "Clean up and finalize conversions";
+    let description = [{
+        Finalize casts, attributes, linkage and unused declarations.
+    }];
+
+    let dependentDialects = [
         "::mlir::LLVM::LLVMDialect"
     ];
 }
