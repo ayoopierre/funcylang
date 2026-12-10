@@ -1,0 +1,12 @@
+import prelude;
+
+data List = Cons i32 List | Nil;
+
+infixr 5 ++;
+(++) l r = match l { Cons x xs -> Cons x (xs ++ r), Nil -> r };
+
+replicate x n = if n == 0 then Nil else Cons x (replicate x (n - 1));
+
+printlist li = match li { Cons x xs -> printnum x >> putchar ' ' >> printlist xs, Nil -> noop };
+
+main = printlist (replicate 6 7 ++ replicate 7 6) >> endl;

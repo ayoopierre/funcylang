@@ -1,13 +1,3 @@
--- cargo run hello.fl > hello.hir
+import prelude;
 
-type Act = #world -> #world;
-
-putchar :: char -> Act;
-putchar c w = #putchar w c;
-
-infixl 2 >>;
-(>>) :: Act -> Act -> Act;
-(>>) a1 a2 w = a2 (a1 w);
-
-main :: Act;
-main w = (putchar 'h' >> putchar 'e' >> putchar 'l' >> putchar 'l' >> putchar 'o' >> putchar '\n') w;
+main = putchar 'h' >> putchar 'e' >> putchar 'l' >> putchar 'l' >> putchar 'o' >> putchar '\n';

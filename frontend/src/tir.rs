@@ -1299,7 +1299,7 @@ impl Context {
                 expr: hir::Expr::App(
                     hir::TExpr {
                         typ: hir::Type::Func(vec![hir::Type::World], hir::Type::World.into()),
-                        expr: hir::Expr::Func("main".into()),
+                        expr: hir::Expr::Caf("main".into()),
                     }.into(),
                     vec![hir::TExpr {
                         typ: hir::Type::World,

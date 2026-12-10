@@ -3,11 +3,13 @@ use serde_json::json;
 
 use crate::err::CompileError;
 
+#[derive(Debug)]
 pub struct Program {
     pub funcs: Vec<Func>,
     pub cafs: Vec<Caf>,
 }
 
+#[derive(Debug)]
 pub struct Func {
     pub name: String,
     pub args: Vec<Bind>,
@@ -15,12 +17,14 @@ pub struct Func {
     pub body: TExpr,
 }
 
+#[derive(Debug)]
 pub struct Caf {
     pub name: String,
     pub typ: Type,
     pub body: TExpr,
 }
 
+#[derive(Debug)]
 pub struct Bind {
     pub lcl: u64,
     pub usage: Usage,
@@ -28,6 +32,7 @@ pub struct Bind {
 }
 
 #[allow(unused)]
+#[derive(Debug)]
 pub enum Usage {
     Unused,
     Maybe,
@@ -36,12 +41,13 @@ pub enum Usage {
     Lazy,
 }
 
+#[derive(Debug)]
 pub struct TExpr {
     pub typ: Type,
     pub expr: Expr,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum Type {
     Func(Vec<Type>, Box<Type>),
     Bool,
@@ -56,6 +62,7 @@ pub enum Type {
     Any,
 }
 
+#[derive(Debug)]
 pub enum Expr {
     Func(String),
     Caf(String),
@@ -117,7 +124,7 @@ impl Caf {
     fn to_json(&self) -> serde_json::Value {
         json!({
             "name": self.name,
-            "ret": self.typ.to_json(),
+            "type": self.typ.to_json(),
             "body": self.body.to_json(),
         })
     }
@@ -254,7 +261,7 @@ impl TExpr {
             }
             Expr::I32(val) => {
                 json!({
-                    "expr": "i32",
+                    "expr": "int", // TODO change back to i32
                     "val": val,
                 })
             }

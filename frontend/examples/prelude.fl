@@ -1,0 +1,67 @@
+type Act = #world -> #world;
+
+infixl 1 >>;
+(>>) :: Act -> Act -> Act;
+(>>) a1 a2 w = a2 (a1 w);
+
+infixl 2 ||;
+(||) x y = if x then true else y;
+
+infixl 3 &&;
+(&&) x y = if x then y else false;
+
+infixl 4 ==;
+(==) :: i32 -> i32 -> bool;
+(==) x y = #eq x y;
+
+infixl 4 !=;
+(!=) :: i32 -> i32 -> bool;
+(!=) x y = #ne x y;
+
+infixl 6 +;
+(+) :: i32 -> i32 -> i32;
+(+) x y = #add x y;
+
+infixl 6 -;
+(-) :: i32 -> i32 -> i32;
+(-) x y = #sub x y;
+
+infixl 7 *;
+(*) :: i32 -> i32 -> i32;
+(*) x y = #mul x y;
+
+infixl 7 /;
+(/) :: i32 -> i32 -> i32;
+(/) x y = #div x y;
+
+infixl 7 %;
+(%) :: i32 -> i32 -> i32;
+(%) x y = #rem x y;
+
+putchar :: char -> Act;
+putchar c w = #putchar w c;
+
+noop :: Act;
+noop w = w;
+
+endl :: Act;
+endl = putchar '\n';
+
+printnum :: i32 -> Act;
+printnum n =
+    if n == 0 then putchar '0' else
+    if (n / 10) == 0 then printdigit n else
+    printnum (n / 10) >> printdigit (n % 10);
+
+printdigit :: i32 -> Act;
+printdigit n =
+    if n == 0 then putchar '0' else
+    if n == 1 then putchar '1' else
+    if n == 2 then putchar '2' else
+    if n == 3 then putchar '3' else
+    if n == 4 then putchar '4' else
+    if n == 5 then putchar '5' else
+    if n == 6 then putchar '6' else
+    if n == 7 then putchar '7' else
+    if n == 8 then putchar '8' else
+    if n == 9 then putchar '9' else error;
