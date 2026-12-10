@@ -68,10 +68,22 @@ def FuncyRuntimeFinalize : Pass<"funcy-rt-finalize", "::mlir::ModuleOp"> {
     let summary = "Clean up and finalize conversions";
     let description = [{
         Finalize casts, attributes, linkage and unused declarations.
+        Removes the phase-boundary casts involving funcy types, strips
+        funcy.* attributes, erases unused runtime declarations and gives
+        every defined function internal linkage, except _lang_start and
+        the exported ones. Fails if anything from the funcy dialect remains.
     }];
 
+    let options = [
+        Option<"exportAll", "export-all", "bool", "false",
+               "Keep every function external">,
+        ListOption<"exports", "export", "std::string",
+                   "Functions to keep external">
+    ];
+
     let dependentDialects = [
-        "::mlir::LLVM::LLVMDialect"
+        "::mlir::LLVM::LLVMDialect",
+        "::mlir::func::FuncDialect"
     ];
 }
 

@@ -1,0 +1,480 @@
+{
+    "funcs": [
+        {
+            "name": "greet",
+            "args": [
+                {
+                    "loc": 0,
+                    "usage": "1",
+                    "type": {
+                        "name": "world"
+                    }
+                }
+            ],
+            "ret": {
+                "name": "world"
+            },
+            "body": {
+                "expr": "app",
+                "type": {
+                    "name": "world"
+                },
+                "func": {
+                    "expr": "blt",
+                    "type": {
+                        "name": "function",
+                        "args": [
+                            {
+                                "name": "world"
+                            },
+                            {
+                                "name": "i8"
+                            }
+                        ],
+                        "ret": {
+                            "name": "world"
+                        }
+                    },
+                    "name": "putchar"
+                },
+                "args": [
+                    {
+                        "expr": "app",
+                        "type": {
+                            "name": "world"
+                        },
+                        "func": {
+                            "expr": "blt",
+                            "type": {
+                                "name": "function",
+                                "args": [
+                                    {
+                                        "name": "world"
+                                    },
+                                    {
+                                        "name": "i8"
+                                    }
+                                ],
+                                "ret": {
+                                    "name": "world"
+                                }
+                            },
+                            "name": "putchar"
+                        },
+                        "args": [
+                            {
+                                "expr": "app",
+                                "type": {
+                                    "name": "world"
+                                },
+                                "func": {
+                                    "expr": "blt",
+                                    "type": {
+                                        "name": "function",
+                                        "args": [
+                                            {
+                                                "name": "world"
+                                            },
+                                            {
+                                                "name": "i8"
+                                            }
+                                        ],
+                                        "ret": {
+                                            "name": "world"
+                                        }
+                                    },
+                                    "name": "putchar"
+                                },
+                                "args": [
+                                    {
+                                        "expr": "app",
+                                        "type": {
+                                            "name": "world"
+                                        },
+                                        "func": {
+                                            "expr": "blt",
+                                            "type": {
+                                                "name": "function",
+                                                "args": [
+                                                    {
+                                                        "name": "world"
+                                                    },
+                                                    {
+                                                        "name": "i8"
+                                                    }
+                                                ],
+                                                "ret": {
+                                                    "name": "world"
+                                                }
+                                            },
+                                            "name": "putchar"
+                                        },
+                                        "args": [
+                                            {
+                                                "expr": "app",
+                                                "type": {
+                                                    "name": "world"
+                                                },
+                                                "func": {
+                                                    "expr": "blt",
+                                                    "type": {
+                                                        "name": "function",
+                                                        "args": [
+                                                            {
+                                                                "name": "world"
+                                                            },
+                                                            {
+                                                                "name": "i8"
+                                                            }
+                                                        ],
+                                                        "ret": {
+                                                            "name": "world"
+                                                        }
+                                                    },
+                                                    "name": "putchar"
+                                                },
+                                                "args": [
+                                                    {
+                                                        "expr": "app",
+                                                        "type": {
+                                                            "name": "world"
+                                                        },
+                                                        "func": {
+                                                            "expr": "blt",
+                                                            "type": {
+                                                                "name": "function",
+                                                                "args": [
+                                                                    {
+                                                                        "name": "world"
+                                                                    },
+                                                                    {
+                                                                        "name": "i8"
+                                                                    }
+                                                                ],
+                                                                "ret": {
+                                                                    "name": "world"
+                                                                }
+                                                            },
+                                                            "name": "putchar"
+                                                        },
+                                                        "args": [
+                                                            {
+                                                                "expr": "app",
+                                                                "type": {
+                                                                    "name": "world"
+                                                                },
+                                                                "func": {
+                                                                    "expr": "blt",
+                                                                    "type": {
+                                                                        "name": "function",
+                                                                        "args": [
+                                                                            {
+                                                                                "name": "world"
+                                                                            },
+                                                                            {
+                                                                                "name": "i8"
+                                                                            }
+                                                                        ],
+                                                                        "ret": {
+                                                                            "name": "world"
+                                                                        }
+                                                                    },
+                                                                    "name": "putchar"
+                                                                },
+                                                                "args": [
+                                                                    {
+                                                                        "expr": "app",
+                                                                        "type": {
+                                                                            "name": "world"
+                                                                        },
+                                                                        "func": {
+                                                                            "expr": "blt",
+                                                                            "type": {
+                                                                                "name": "function",
+                                                                                "args": [
+                                                                                    {
+                                                                                        "name": "world"
+                                                                                    },
+                                                                                    {
+                                                                                        "name": "i8"
+                                                                                    }
+                                                                                ],
+                                                                                "ret": {
+                                                                                    "name": "world"
+                                                                                }
+                                                                            },
+                                                                            "name": "putchar"
+                                                                        },
+                                                                        "args": [
+                                                                            {
+                                                                                "expr": "app",
+                                                                                "type": {
+                                                                                    "name": "world"
+                                                                                },
+                                                                                "func": {
+                                                                                    "expr": "blt",
+                                                                                    "type": {
+                                                                                        "name": "function",
+                                                                                        "args": [
+                                                                                            {
+                                                                                                "name": "world"
+                                                                                            },
+                                                                                            {
+                                                                                                "name": "i8"
+                                                                                            }
+                                                                                        ],
+                                                                                        "ret": {
+                                                                                            "name": "world"
+                                                                                        }
+                                                                                    },
+                                                                                    "name": "putchar"
+                                                                                },
+                                                                                "args": [
+                                                                                    {
+                                                                                        "expr": "app",
+                                                                                        "type": {
+                                                                                            "name": "world"
+                                                                                        },
+                                                                                        "func": {
+                                                                                            "expr": "blt",
+                                                                                            "type": {
+                                                                                                "name": "function",
+                                                                                                "args": [
+                                                                                                    {
+                                                                                                        "name": "world"
+                                                                                                    },
+                                                                                                    {
+                                                                                                        "name": "i8"
+                                                                                                    }
+                                                                                                ],
+                                                                                                "ret": {
+                                                                                                    "name": "world"
+                                                                                                }
+                                                                                            },
+                                                                                            "name": "putchar"
+                                                                                        },
+                                                                                        "args": [
+                                                                                            {
+                                                                                                "expr": "app",
+                                                                                                "type": {
+                                                                                                    "name": "world"
+                                                                                                },
+                                                                                                "func": {
+                                                                                                    "expr": "blt",
+                                                                                                    "type": {
+                                                                                                        "name": "function",
+                                                                                                        "args": [
+                                                                                                            {
+                                                                                                                "name": "world"
+                                                                                                            },
+                                                                                                            {
+                                                                                                                "name": "i8"
+                                                                                                            }
+                                                                                                        ],
+                                                                                                        "ret": {
+                                                                                                            "name": "world"
+                                                                                                        }
+                                                                                                    },
+                                                                                                    "name": "putchar"
+                                                                                                },
+                                                                                                "args": [
+                                                                                                    {
+                                                                                                        "expr": "app",
+                                                                                                        "type": {
+                                                                                                            "name": "world"
+                                                                                                        },
+                                                                                                        "func": {
+                                                                                                            "expr": "blt",
+                                                                                                            "type": {
+                                                                                                                "name": "function",
+                                                                                                                "args": [
+                                                                                                                    {
+                                                                                                                        "name": "world"
+                                                                                                                    },
+                                                                                                                    {
+                                                                                                                        "name": "i8"
+                                                                                                                    }
+                                                                                                                ],
+                                                                                                                "ret": {
+                                                                                                                    "name": "world"
+                                                                                                                }
+                                                                                                            },
+                                                                                                            "name": "putchar"
+                                                                                                        },
+                                                                                                        "args": [
+                                                                                                            {
+                                                                                                                "expr": "app",
+                                                                                                                "type": {
+                                                                                                                    "name": "world"
+                                                                                                                },
+                                                                                                                "func": {
+                                                                                                                    "expr": "blt",
+                                                                                                                    "type": {
+                                                                                                                        "name": "function",
+                                                                                                                        "args": [
+                                                                                                                            {
+                                                                                                                                "name": "world"
+                                                                                                                            },
+                                                                                                                            {
+                                                                                                                                "name": "i8"
+                                                                                                                            }
+                                                                                                                        ],
+                                                                                                                        "ret": {
+                                                                                                                            "name": "world"
+                                                                                                                        }
+                                                                                                                    },
+                                                                                                                    "name": "putchar"
+                                                                                                                },
+                                                                                                                "args": [
+                                                                                                                    {
+                                                                                                                        "expr": "app",
+                                                                                                                        "type": {
+                                                                                                                            "name": "world"
+                                                                                                                        },
+                                                                                                                        "func": {
+                                                                                                                            "expr": "blt",
+                                                                                                                            "type": {
+                                                                                                                                "name": "function",
+                                                                                                                                "args": [
+                                                                                                                                    {
+                                                                                                                                        "name": "world"
+                                                                                                                                    },
+                                                                                                                                    {
+                                                                                                                                        "name": "i8"
+                                                                                                                                    }
+                                                                                                                                ],
+                                                                                                                                "ret": {
+                                                                                                                                    "name": "world"
+                                                                                                                                }
+                                                                                                                            },
+                                                                                                                            "name": "putchar"
+                                                                                                                        },
+                                                                                                                        "args": [
+                                                                                                                            {
+                                                                                                                                "expr": "loc",
+                                                                                                                                "type": {
+                                                                                                                                    "name": "world"
+                                                                                                                                },
+                                                                                                                                "loc": 0
+                                                                                                                            },
+                                                                                                                            {
+                                                                                                                                "expr": "char",
+                                                                                                                                "val": "H"
+                                                                                                                            }
+                                                                                                                        ]
+                                                                                                                    },
+                                                                                                                    {
+                                                                                                                        "expr": "char",
+                                                                                                                        "val": "e"
+                                                                                                                    }
+                                                                                                                ]
+                                                                                                            },
+                                                                                                            {
+                                                                                                                "expr": "char",
+                                                                                                                "val": "l"
+                                                                                                            }
+                                                                                                        ]
+                                                                                                    },
+                                                                                                    {
+                                                                                                        "expr": "char",
+                                                                                                        "val": "l"
+                                                                                                    }
+                                                                                                ]
+                                                                                            },
+                                                                                            {
+                                                                                                "expr": "char",
+                                                                                                "val": "o"
+                                                                                            }
+                                                                                        ]
+                                                                                    },
+                                                                                    {
+                                                                                        "expr": "char",
+                                                                                        "val": ","
+                                                                                    }
+                                                                                ]
+                                                                            },
+                                                                            {
+                                                                                "expr": "char",
+                                                                                "val": " "
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "expr": "char",
+                                                                        "val": "f"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            {
+                                                                "expr": "char",
+                                                                "val": "u"
+                                                            }
+                                                        ]
+                                                    },
+                                                    {
+                                                        "expr": "char",
+                                                        "val": "n"
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "expr": "char",
+                                                "val": "c"
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "expr": "char",
+                                        "val": "y"
+                                    }
+                                ]
+                            },
+                            {
+                                "expr": "char",
+                                "val": "!"
+                            }
+                        ]
+                    },
+                    {
+                        "expr": "char",
+                        "val": "\n"
+                    }
+                ]
+            }
+        },
+        {
+            "name": "_lang_start",
+            "args": [],
+            "ret": {
+                "name": "world"
+            },
+            "body": {
+                "expr": "app",
+                "type": {
+                    "name": "world"
+                },
+                "func": {
+                    "expr": "func",
+                    "type": {
+                        "name": "function",
+                        "args": [
+                            {
+                                "name": "world"
+                            }
+                        ],
+                        "ret": {
+                            "name": "world"
+                        }
+                    },
+                    "name": "greet"
+                },
+                "args": [
+                    {
+                        "expr": "world"
+                    }
+                ]
+            }
+        }
+    ],
+    "cafs": []
+}

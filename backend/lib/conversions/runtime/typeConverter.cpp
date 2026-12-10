@@ -16,7 +16,7 @@ FuncyToRuntimeTypeConverter::FuncyToRuntimeTypeConverter(
   addConversion([&](funcyd::WorldType) {
     return ::mlir::IntegerType::get(&this->ctx, 8);
   });
-  addConversion([&](funcyd::WorldType) {
+  addConversion([&](funcyd::UnitType) {
     return ::mlir::IntegerType::get(&this->ctx, 8);
   });
 
