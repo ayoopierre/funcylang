@@ -1,6 +1,0 @@
-import prelude;
-
-gcd :: i32 -> i32 -> i32;
-gcd a b = if b != 0 then gcd b (a % b) else a;
-
-main = gcd 44 99;

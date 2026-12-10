@@ -169,7 +169,7 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<hir:
         currlcl: 0,
     };
 
-    ctx.load_cons();
+    //ctx.load_cons();
     ctx.load_typeconstrs(prog)?;
     ctx.load_classes(prog)?;
     ctx.load_insts(prog)?;
@@ -1289,6 +1289,26 @@ impl Context {
     fn emit_program(&self) -> hir::Program {
         let mut funcs = Vec::new();
         let mut cafs = Vec::new();
+
+        let lang_start = hir::Func {
+            name: "_lang_start".into(),
+            args: vec![],
+            tret: hir::Type::World,
+            body: hir::TExpr {
+                typ: hir::Type::World,
+                expr: hir::Expr::App(
+                    hir::TExpr {
+                        typ: hir::Type::Func(vec![hir::Type::World], hir::Type::World.into()),
+                        expr: hir::Expr::Func("main".into()),
+                    }.into(),
+                    vec![hir::TExpr {
+                        typ: hir::Type::World,
+                        expr: hir::Expr::World,
+                    }],
+                ),
+            },
+        };
+        funcs.push(lang_start);
 
         let mut renamemap = HashMap::new();
         let mut i = 0u64;

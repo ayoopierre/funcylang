@@ -1,4 +1,0 @@
-add :: i32 -> i32 -> i32;
-add x y = #add x y;
-
-main = add 2 3;
