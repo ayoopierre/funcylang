@@ -210,6 +210,55 @@ struct ClosureAppLowering : RuntimePattern<funcyd::funcyClosureAppOp> {
   }
 };
 
+/* funcy.world / funcy.unit -> arith.constant 0 : i8 (the token carries no
+   data; it only orders effects). */
+template <typename Op> struct TokenLowering : RuntimePattern<Op> {
+  using RuntimePattern<Op>::RuntimePattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(Op op, typename Op::Adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    rewriter.replaceOpWithNewOp<::mlir::arith::ConstantOp>(
+        op, rewriter.getI8IntegerAttr(0));
+    return ::mlir::success();
+  }
+};
+using WorldLowering = TokenLowering<funcyd::funcyWorldOp>;
+using UnitLowering = TokenLowering<funcyd::funcyUnitOp>;
+
+/* funcy.putchar %w, %c -> funcy_rt_putchar(%c); the result is %w. */
+struct PutCharLowering : RuntimePattern<funcyd::funcyPutCharOp> {
+  using RuntimePattern::RuntimePattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyPutCharOp op, OpAdaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    abi.call(rewriter, op.getLoc(), RuntimeFn::PutChar, adaptor.getValue());
+    rewriter.replaceOp(op, adaptor.getWorld());
+    return ::mlir::success();
+  }
+};
+
+/* funcy.error -> funcy_rt_error(rt_msg); the (never used) value is poison. */
+struct ErrorLowering : RuntimePattern<funcyd::funcyErrorOp> {
+  using RuntimePattern::RuntimePattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyErrorOp op, OpAdaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    auto msg = op->getAttrOfType<::mlir::FlatSymbolRefAttr>(kRtMsgAttr);
+    if (!msg)
+      return rewriter.notifyMatchFailure(
+          op, "missing funcy.rt_msg: run funcy-rt-prepare first");
+    ::mlir::Type resultType = getTypeConverter()->convertType(op.getType());
+    if (!resultType)
+      return rewriter.notifyMatchFailure(op, "unconvertible result type");
+    abi.emitError(rewriter, op.getLoc(), msg);
+    rewriter.replaceOpWithNewOp<::mlir::ub::PoisonOp>(op, resultType);
+    return ::mlir::success();
+  }
+};
+
 struct FuncyToRuntimePass : impl::FuncyToRuntimeBase<FuncyToRuntimePass> {
   void runOnOperation() override {
     ::mlir::MLIRContext &ctx = getContext();
@@ -223,11 +272,11 @@ struct FuncyToRuntimePass : impl::FuncyToRuntimeBase<FuncyToRuntimePass> {
     /* Patterns create phase-boundary casts (castIfNeeded); finalize and
        reconcile-unrealized-casts remove them. */
     target.addLegalOp<::mlir::UnrealizedConversionCastOp>();
-    /* TODO: once world/unit/putchar/error have lowerings, make the whole
-       funcy dialect illegal and switch to applyFullConversion. */
-    target.addIllegalOp<funcyd::funcyPackOp, funcyd::funcyMatchOp,
-                        funcyd::funcyClosureCreateOp,
-                        funcyd::funcyClosureAppOp>();
+    target.addIllegalDialect<funcyd::funcyDialect>();
+    /* Any other op (scf, tensor, linalg, ...) is legal once no funcy type
+       remains on it. */
+    target.markUnknownOpDynamicallyLegal(
+        [&](::mlir::Operation *op) { return typeConverter.isLegal(op); });
 
     target.addDynamicallyLegalOp<::mlir::func::FuncOp>(
         [&](::mlir::func::FuncOp op) {
@@ -254,7 +303,8 @@ struct FuncyToRuntimePass : impl::FuncyToRuntimeBase<FuncyToRuntimePass> {
     ::mlir::scf::populateSCFStructuralTypeConversionsAndLegality(
         typeConverter, patterns, target);
     patterns.add<PackLowering, MatchLowering, ClosureCreateLowering,
-                 ClosureAppLowering>(typeConverter, &ctx, abi);
+                 ClosureAppLowering, WorldLowering, UnitLowering,
+                 PutCharLowering, ErrorLowering>(typeConverter, &ctx, abi);
 
     if (::mlir::failed(::mlir::applyPartialConversion(getOperation(), target,
                                                       std::move(patterns))))
