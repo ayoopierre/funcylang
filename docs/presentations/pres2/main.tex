@@ -701,12 +701,15 @@ func.func @_lang_start() -> i8 {
 # frontend: .fl -> HIR
 cd frontend/examples
 ../target/debug/funcyc fact.fl > fact.hir
-# backend: HIR -> plik wykonywalny
-../../funcyc.sh fact.hir -O2 -o fact && ./fact
+# backend: HIR -> exe (+ IR po każdym kroku)
+../../funcyc.sh fact.hir -O2 \
+    --keep-steps=st -o fact
+ls st  # 00-funcy-import.mlir ... 15-llc-O2.s
+./fact
 120
 objdump -d fact
 \end{lstlisting}
-      {\tiny\color{fgray} całość: \texttt{docs/presentations/pres2/demo.sh}}
+      {\tiny\color{fgray} \texttt{demo.sh}: import, 12 przejść MLIR, \texttt{mlir-translate}, \texttt{opt}, \texttt{llc}}
       \vspace{0.4em}
 \begin{lstlisting}[language=funcy]
 fact n = if n == 0 then 1 else n * fact (n - 1);
