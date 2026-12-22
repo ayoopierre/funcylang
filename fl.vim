@@ -18,8 +18,9 @@ syn match flNumber display "[0-9]\+\.[0-9]\+\(f32\|f64\)\?"
 syn match flIdent display "[A-Za-z][A-Za-z0-9_']*"
 syn match flBuiltin display "#[a-z][a-z0-9_]*"
 syn match flChar display "'\([^'\\]\|\\[ntr\\']\)'"
-syn match flString display '"[^"]*"'
+syn region flString start=+"+ skip=+\\\\\|\\"+ end=+"+ oneline
 syn match flOperator display "[~!@$%^&*:<>=\-+|/\.?\\]"
+syn match flConstructor display "\<[A-Z][A-Za-z0-9_']*"
 syn match flFunction display "^[A-Za-z][A-Za-z0-9_']*"
 syn match flInfix display "`[A-Za-z][A-Za-z0-9_']*`"
 
@@ -36,5 +37,6 @@ hi def link flBuiltin Macro
 hi def link flFunction Function
 hi def link flInfix Special
 hi def link flType Type
+hi def link flConstructor Type
 
 let b:current_syntax = "fl"
