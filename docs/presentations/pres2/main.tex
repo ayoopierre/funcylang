@@ -1,0 +1,827 @@
+% Funcylang -- seminarium dyplomowe, grudzień 2026 (~20 min razem z demo)
+%   1. Czym jest projekt                       ~1.5 min
+%   2. Język: składnia                          ~3 min
+%   3. HIR: specyfikacja i status               ~3 min
+%   4. Backend: status                          ~2 min
+%   5. Od funkcyjnego IR do pliku wykonywalnego ~4 min
+%   6. Demo (demo.sh)                           ~3-4 min
+%   7. Dalsze prace                             ~1.5 min
+%
+% Budowanie: make   (lub: pdflatex main.tex && pdflatex main.tex)
+% Demo:      ./demo.sh [fact|hello|list]
+
+\documentclass[10pt,aspectratio=169]{beamer}
+
+% ---------------------------------------------------------------- kolory
+\definecolor{fgreen}{HTML}{2E7D32}
+\definecolor{fblue}{HTML}{1565C0}
+\definecolor{forange}{HTML}{E65100}
+\definecolor{fgray}{HTML}{6B6B6B}
+\definecolor{codebg}{HTML}{F5F5F5}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\insertframenumber\hspace{2mm}\vspace{2mm}}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercolor{block title}{bg=fblue!15, fg=black}
+\setbeamercolor{block body}{bg=fblue!5}
+\setbeamercolor{block title alerted}{bg=forange!20, fg=black}
+\setbeamercolor{block body alerted}{bg=forange!6}
+\setbeamercolor{block title example}{bg=fgreen!18, fg=black}
+\setbeamercolor{block body example}{bg=fgreen!6}
+\AtBeginSection[]{\begin{frame}[plain,noframenumbering]\vfill\centering
+  {\usebeamerfont{title}\usebeamercolor[fg]{title}\insertsectionhead\par}\vfill\end{frame}}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[polish]{babel}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc,babel}
+
+% ---------------------------------------------------------------- listings
+\lstdefinelanguage{funcy}{
+  morekeywords={import,data,type,newtype,class,inst,infixl,infixr,let,letrec,in,
+                if,then,else,match,do,true,false,error,i32,i64,f32,f64,char,bool},
+  sensitive=true,
+  morecomment=[l]{--},
+  morestring=[b]",
+}
+\lstdefinelanguage{mlir}{
+  morekeywords={func.func,func.call,call,return,arith.constant,scf.if,scf.yield,
+                scf.index_switch,case,default,llvm.load,llvm.getelementptr,llvm.call,
+                funcy.match,funcy.yield,funcy.pack,funcy.closure_create,funcy.closure_app,
+                funcy.caf,funcy.caf_ref,funcy.world,ub.poison},
+  sensitive=true,
+  morecomment=[l]{//},
+  alsoletter={.,_},
+}
+\lstdefinelanguage{json}{
+  sensitive=true,
+  morestring=[b]",
+}
+\lstdefinelanguage{asm}{
+  morekeywords={mov,test,je,jne,imul,dec,ret,call,push,pop,sub,add,xor,cmp,jmp,movb,movzbl},
+  sensitive=true,
+  morecomment=[l]{\#},
+}
+\lstdefinelanguage{shell}{
+  morekeywords={cargo,objdump},
+  sensitive=true,
+  morecomment=[l]{\#},
+}
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{fblue}\bfseries,
+  commentstyle=\color{fgray}\itshape,
+  stringstyle=\color{forange},
+  backgroundcolor=\color{codebg},
+  frame=none,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt,
+  framexleftmargin=4pt,
+  aboveskip=2pt,
+  belowskip=2pt,
+  extendedchars=true,
+  literate={ą}{{\k{a}}}1 {ć}{{\'c}}1 {ę}{{\k{e}}}1 {ł}{{\l{}}}1 {ń}{{\'n}}1
+           {ó}{{\'o}}1 {ś}{{\'s}}1 {ź}{{\'z}}1 {ż}{{\.z}}1
+           {Ą}{{\k{A}}}1 {Ć}{{\'C}}1 {Ę}{{\k{E}}}1 {Ł}{{\L{}}}1 {Ń}{{\'N}}1
+           {Ó}{{\'O}}1 {Ś}{{\'S}}1 {Ź}{{\'Z}}1 {Ż}{{\.Z}}1
+           {→}{{$\rightarrow$}}1,
+}
+
+% ---------------------------------------------------------------- style tikz
+\tikzset{
+  stage/.style={draw, rounded corners=2pt, fill=codebg, align=center,
+                font=\scriptsize, minimum height=6mm, inner sep=3pt},
+  fe/.style={stage, draw=fgreen, fill=fgreen!8},
+  be/.style={stage, draw=fblue, fill=fblue!8},
+  hw/.style={stage, draw=forange, fill=forange!10},
+  up/.style={stage, draw=fgray, fill=fgray!8},
+  arr/.style={-{Stealth[length=2mm]}, thick, fgray},
+  cell/.style={draw, minimum height=6mm, font=\scriptsize\ttfamily, inner sep=2pt},
+}
+\newcommand{\done}{{\color{fgreen}\checkmark}}
+\newcommand{\todo}{{\color{forange}$\circ$}}
+
+% ---------------------------------------------------------------- tytuł
+\title{Funcylang}
+\subtitle{Funkcyjny język programowania kompilowany przez MLIR\\
+          -- stan prac i dalsze kroki}
+\author{Wiktor Pańczak \and Mikołaj Matałowski}
+\institute{Seminarium dyplomowe -- Wydział MiNI, Politechnika Warszawska\\
+           Promotor: mgr inż.\ Paweł Sobótka}
+\date{Grudzień 2026}
+
+\begin{document}
+
+\maketitle
+
+% =====================================================================
+\begin{frame}{Plan}
+  \begin{enumerate}
+    \item Czym jest Funcylang?
+    \item Język -- składnia na przykładach
+    \item HIR -- język pośredni między frontendem a backendem
+    \item Backend -- stan prac
+    \item Od funkcyjnego IR do pliku wykonywalnego
+    \item Demo: od pliku \texttt{.fl} do kodu maszynowego
+    \item Co dalej?
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+\section{Czym jest Funcylang?}
+% =====================================================================
+
+\begin{frame}{Czym jest Funcylang?}
+  \begin{alertblock}{Cel projektu}
+    \textbf{Statycznie typowany, funkcyjny język w stylu Haskella} z myślą o obliczeniach
+    tensorowych, kompilowany przez \textbf{MLIR} do kodu natywnego (docelowo CPU i GPU).
+  \end{alertblock}
+  \vspace{0.6em}
+  \centering
+  \begin{tikzpicture}[font=\scriptsize, node distance=4mm]
+    \node[fe] (src) {kod źródłowy\\\texttt{.fl}};
+    \node[fe, right=of src] (front) {Frontend (Rust)\\\tiny parser, typy (HM)};
+    \node[fe, right=of front] (hir) {HIR\\\tiny JSON};
+    \node[be, right=8mm of hir] (funcy) {dialekt\\\texttt{funcy}};
+    \node[be, right=of funcy] (std) {dialekty\\standardowe};
+    \node[up, right=of std] (llvm) {LLVM\\\tiny opt, llc};
+    \node[hw, right=of llvm] (exe) {plik\\wykonywalny};
+    \draw[arr] (src) -- (front); \draw[arr] (front) -- (hir);
+    \draw[arr] (hir) -- (funcy); \draw[arr] (funcy) -- (std);
+    \draw[arr] (std) -- (llvm); \draw[arr] (llvm) -- (exe);
+    \node[fit=(src)(front)(hir), draw=fgreen, dashed, rounded corners, inner sep=2mm,
+          label={[font=\tiny, fgreen]below:frontend -- świat funkcyjny}] {};
+    \node[fit=(funcy)(std)(llvm), draw=fblue, dashed, rounded corners, inner sep=2mm,
+          label={[font=\tiny, fblue]below:backend -- C++ na MLIR}] {};
+  \end{tikzpicture}
+  \vspace{0.6em}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{fgreen}Frontend}
+      \begin{itemize}\small
+        \item Parser (\texttt{lalrpop}), inferencja typów Hindleya--Milnera, klasy typów
+        \item Wynik: w pełni otypowany program w formacie \textbf{HIR}
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{fblue}Backend}
+      \begin{itemize}\small
+        \item Własny dialekt MLIR \texttt{funcy} + seria przejść obniżających
+        \item Mała biblioteka uruchomieniowa \texttt{libfuncyrt} (C)
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Język -- składnia}
+% =====================================================================
+
+\begin{frame}[fragile]{Deklaracje, funkcje i operatory}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+\begin{lstlisting}[language=funcy]
+import prelude;              -- dołącza prelude.fl
+
+infixl 6 +;                  -- łączność i priorytet
+(+) :: i32 -> i32 -> i32;    -- sygnatura (opcjonalna)
+(+) x y = #add x y;          -- #add: operacja wbudowana
+
+infixl 4 ==;
+(==) :: i32 -> i32 -> bool;
+(==) x y = #eq x y;
+
+fact :: i32 -> i32;
+fact n = if n == 0 then 1 else n * fact (n - 1);
+\end{lstlisting}
+      {\tiny\color{fgray} \texttt{frontend/examples/prelude.fl}, \texttt{fact.fl}}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \small
+      \begin{itemize}
+        \item Każda deklaracja kończy się \texttt{;}
+        \item Typy są \textbf{inferowane} -- sygnatury są opcjonalne
+        \item Nawet \texttt{+} i \texttt{==} są zdefiniowane \textbf{w języku}, w \texttt{prelude}
+        \item \texttt{\#nazwa} -- operacja wbudowana kompilatora (\texttt{\#add}, \texttt{\#mul},
+              \texttt{\#putchar}, \ldots), zawsze w pełni zaaplikowana
+        \item Typy proste: \texttt{i32}, \texttt{i64}, \texttt{f32}, \texttt{f64}, \texttt{char}, \texttt{bool}, \texttt{()}
+        \item Wyrażenia: \texttt{if}, \texttt{let}, \texttt{letrec}, lambdy \texttt{\textbackslash x -> e},
+              krotki, listy \texttt{[1, 2]}, napisy
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Algebraiczne typy danych i dopasowanie wzorców}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+\begin{lstlisting}[language=funcy]
+import prelude;
+
+data List = Cons i32 List | Nil;
+
+infixr 5 ++;
+(++) l r = match l { Cons x xs -> Cons x (xs ++ r),
+                     Nil       -> r };
+
+replicate x n = if n == 0 then Nil
+                else Cons x (replicate x (n - 1));
+
+printlist li = match li {
+  Cons x xs -> printnum x >> putchar ' ' >> printlist xs,
+  Nil       -> noop };
+
+main = printlist (replicate 6 7 ++ replicate 7 6) >> endl;
+\end{lstlisting}
+      {\tiny\color{fgray} \texttt{frontend/examples/list.fl}}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \small
+      \begin{itemize}
+        \item \texttt{data} -- typ sumy produktów: \texttt{Cons} \emph{albo} \texttt{Nil}
+        \item Konstruktory są zwykłymi funkcjami (\texttt{Cons}) lub stałymi (\texttt{Nil})
+        \item \texttt{match} wybiera gałąź po konstruktorze i wiąże jego pola
+        \item Także: \texttt{type} (alias), \texttt{newtype},
+              klasy typów \texttt{class} / \texttt{inst}
+      \end{itemize}
+      \vspace{0.4em}
+\begin{lstlisting}
+$ ./list
+6 6 6 6 6 6 6 7 7 7 7 7 7
+\end{lstlisting}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Efekty uboczne bez efektów ubocznych: token świata}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+\begin{lstlisting}[language=funcy]
+-- akcja = funkcja: stary świat -> nowy świat
+type Act = #world -> #world;
+
+putchar :: char -> Act;
+putchar c w = #putchar w c;
+
+infixl 1 >>;               -- najpierw a1, potem a2
+(>>) :: Act -> Act -> Act;
+(>>) a1 a2 w = a2 (a1 w);
+
+main = putchar 'h' >> putchar 'i' >> putchar '\n';
+\end{lstlisting}
+      \vspace{0.3em}
+\begin{lstlisting}[language=funcy]
+do { a; x <- b; c }   -- cukier składniowy:
+-- a >> (b >>= \x -> c)
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \small
+      \begin{itemize}
+        \item Wartość typu \texttt{\#world} reprezentuje stan świata zewnętrznego
+        \item Każda akcja IO \textbf{bierze} świat i \textbf{zwraca} nowy
+        \item Kolejność efektów wynika z \textbf{zależności danych} -- język pozostaje czysty
+        \item Kompilator nie potrzebuje specjalnej obsługi monad: \texttt{>>} to zwykła funkcja
+        \item Program startuje od \texttt{main} zaaplikowanego do świata
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{HIR -- specyfikacja i status}
+% =====================================================================
+
+\begin{frame}{HIR -- \emph{handoff IR} między frontendem a backendem}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \small
+      \begin{itemize}
+        \item Mały, \textbf{leniwy}, wyższego rzędu język rdzeniowy (podobny do STG z GHC)
+        \item Zapisany w \textbf{JSON} -- łatwy do emisji w Rust, czytelny przy debugowaniu
+        \item Program = zbiór \textbf{funkcji} globalnych + zbiór \textbf{CAF}-ów
+              (bezargumentowe, leniwe stałe globalne)
+        \item Zmienne lokalne to unikalne liczby + \textbf{adnotacja użycia}:\\
+              \texttt{0} nieużyta, \texttt{?} może raz, \texttt{1} dokładnie raz,
+              \texttt{S} ścisła, \texttt{L} leniwa
+        \item \textbf{Każde wyrażenie niesie typ} -- backend nie robi inferencji,
+              ufa frontendowi
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \scriptsize
+      \begin{tabular}{ll}
+        \toprule
+        \textbf{Wyrażenie} & \textbf{Znaczenie} \\
+        \midrule
+        \texttt{func}, \texttt{caf}, \texttt{loc} & odwołanie do funkcji / CAF-a / zmiennej \\
+        \texttt{blt} & operacja wbudowana (\texttt{add}, \texttt{map}, \ldots) \\
+        \texttt{app} & aplikacja -- także \textbf{częściowa} \\
+        \texttt{let} & wiązanie zmiennej \\
+        \texttt{if} & wyrażenie warunkowe \\
+        \texttt{pack} & konstruktor: tag + pola \\
+        \texttt{match} & rozbiór po tagu \\
+        \texttt{i32}, \texttt{f64}, \texttt{char}, \ldots & literały \\
+        \texttt{world}, \texttt{error} & token świata, błąd \\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.5em}
+
+      \textbf{Typy:} \texttt{i1}, \texttt{i8}, \texttt{i32}, \texttt{i64}, \texttt{f32}, \texttt{f64},
+      \texttt{unit}, \texttt{world}, \texttt{tensor}, \texttt{function}, \texttt{pack}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{HIR -- przykład i kluczowe decyzje}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+\begin{lstlisting}[language=funcy]
+fact n = if n == 0 then 1 else ...
+\end{lstlisting}
+      \centering $\Downarrow$
+\begin{lstlisting}[language=json]
+{ "name": "fact",
+  "args": [{ "loc": 27, "usage": "L",
+             "type": { "name": "i32" } }],
+  "ret":  { "name": "i32" },
+  "body": {
+    "expr": "if", "type": { "name": "i32" },
+    "cond": {
+      "expr": "app", "type": { "name": "i1" },
+      "func": { "expr": "func", "name": "_func_3",
+                "type": { "name": "function",
+                          "args": [i32, i32],
+                          "ret": i1 } },
+      "args": [{ "expr": "loc", "loc": 27, ... },
+               { "expr": "int", "val": 0 }] },
+    "then": { "expr": "int", "val": 1 },
+    "else": { ... } } }
+\end{lstlisting}
+      {\tiny\color{fgray} skrócone; \texttt{\_func\_3} to operator \texttt{==}}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \small
+      \begin{itemize}
+        \item \textbf{Brak deklaracji ADT} -- każda wartość z \texttt{pack} ma
+              nieprzezroczysty typ \texttt{pack}; tag jest właściwością wartości
+        \item \texttt{app} z mniejszą liczbą argumentów niż arność
+              $\Rightarrow$ \textbf{domknięcie}; nadmiarowa aplikacja jest zabroniona
+        \item Gałęzie \texttt{if}/\texttt{match} mogą mieć różne typy
+              (np.\ \texttt{error}) -- typ węzła jest rozstrzygający
+        \item Programy polimorficzne są \textbf{monomorfizowane} przez frontend;
+              \texttt{any} tylko jako furtka przejściowa
+        \item Backend sprawdza tylko strukturę (nazwy, arności, unikalność zmiennych)
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{HIR -- status}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{fgreen}Gotowe}
+      \begin{itemize}\small
+        \item[\done] Specyfikacja: typy, wyrażenia, reguły typowania
+              i niezmienniki, które gwarantuje frontend
+        \item[\done] Frontend emituje \textbf{otypowany} HIR (konstruktory jako funkcje,
+              operatory jako zwykłe funkcje)
+        \item[\done] Backend: parser JSON $\rightarrow$ AST w C++ i import do MLIR
+        \item[\done] Wszystkie przykłady z \texttt{frontend/examples} przechodzą
+              przez cały potok
+        \item[\done] Wbudowane operacje tensorowe w HIR i backendzie
+              (\texttt{map}, \texttt{fold}, \texttt{matmul}, \texttt{slice}, \ldots)
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{forange}Do zrobienia}
+      \begin{itemize}\small
+        \item[\todo] \textbf{Analiza użycia} we frontendzie -- dziś każda zmienna ma \texttt{L}
+        \item[\todo] Emisja \textbf{lambd} i \texttt{letrec} (wymaga \emph{lambda liftingu})
+        \item[\todo] \textbf{Składnia tensorów} we frontendzie -- HIR i backend już je obsługują
+        \item[\todo] Wyrażenia tensorowe / DAG-i w HIR (sekcja \emph{Future additions} specyfikacji)
+        \item[\todo] Podpowiedź statycznego tagu \texttt{pack} (pominięcie \texttt{switch})
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Backend -- stan prac}
+% =====================================================================
+
+\begin{frame}{Potok backendu}
+  \centering
+  \begin{tikzpicture}[font=\scriptsize, node distance=3mm and 4mm]
+    \node[fe] (hir) {HIR\\\tiny JSON};
+    \node[be, right=of hir] (imp) {\texttt{funcy-import}\\\tiny HIR $\rightarrow$ \texttt{funcy}};
+    \node[be, right=of imp] (std) {\texttt{funcy-to-std}\\\tiny builtiny $\rightarrow$\\\tiny \texttt{arith}, \texttt{linalg}};
+    \node[be, right=of std] (prep) {\texttt{funcy-rt-prepare}\\\tiny symbole modułu};
+    \node[be, right=of prep] (rt) {\texttt{funcy-to-rt}\\\tiny pack, match,\\\tiny domknięcia, CAF, IO};
+    \node[be, right=of rt] (fin) {\texttt{funcy-rt-finalize}\\\tiny sprzątanie,\\\tiny linkage};
+    \node[up, below=9mm of fin] (bufz) {bufferyzacja\\\tiny tensor $\rightarrow$ memref};
+    \node[up, left=of bufz] (loops) {\texttt{linalg} $\rightarrow$ pętle\\\tiny \texttt{scf} $\rightarrow$ \texttt{cf}};
+    \node[up, left=of loops] (tollvm) {\texttt{convert-to-llvm}};
+    \node[up, left=of tollvm] (opt) {\texttt{mlir-translate}\\\texttt{opt}, \texttt{llc}};
+    \node[hw, left=of opt] (link) {link z\\\texttt{libfuncyrt}};
+    \draw[arr] (hir) -- (imp); \draw[arr] (imp) -- (std); \draw[arr] (std) -- (prep);
+    \draw[arr] (prep) -- (rt); \draw[arr] (rt) -- (fin); \draw[arr] (fin) -- (bufz);
+    \draw[arr] (bufz) -- (loops); \draw[arr] (loops) -- (tollvm); \draw[arr] (tollvm) -- (opt);
+    \draw[arr] (opt) -- (link);
+  \end{tikzpicture}
+  \vspace{0.4em}
+
+  {\scriptsize \tikz\node[be]{}; nasze przejścia \quad \tikz\node[up]{}; upstream MLIR / LLVM}
+  \vspace{0.6em}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{itemize}\small
+        \item Każde obniżenie to \textbf{osobne przejście MLIR}, testowalne
+              narzędziem \texttt{funcy-opt}
+        \item Testy: LLVM \texttt{lit} + \texttt{FileCheck}
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{itemize}\small
+        \item \texttt{funcyc.sh}: \texttt{.hir} $\rightarrow$ MLIR / LLVM IR / \texttt{.o} / plik wykonywalny
+        \item Dialekt \texttt{funcy} \textbf{znika w całości} przed \texttt{convert-to-llvm}
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Backend -- status}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \textbf{\color{fgreen}Gotowe}
+      \begin{itemize}\small
+        \item[\done] Dialekt \texttt{funcy}: typy (\texttt{pack}, \texttt{closure}, \texttt{world}, \ldots)
+              i operacje z weryfikatorami
+        \item[\done] Import HIR $\rightarrow$ \texttt{funcy} + \texttt{func}/\texttt{arith}/\texttt{scf}
+        \item[\done] \texttt{funcy-to-std} dla \textbf{wszystkich} builtinów:
+              arytmetyka, porównania, \texttt{matmul}, \texttt{transpose}, \texttt{reshape},
+              \texttt{slice}, \texttt{map} i \texttt{fold} $\rightarrow$ \texttt{linalg}
+        \item[\done] Obniżenie do runtime'u: ADT, domknięcia, CAF-y, IO, błędy
+        \item[\done] \texttt{libfuncyrt}: alokacja, błędy, \texttt{putchar}, start programu
+        \item[\done] \textbf{Działa end-to-end}: \texttt{fact}, \texttt{hello}, \texttt{list}
+              oraz wszystkie przykłady HIR (także tensorowe) do pliku obiektowego
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \textbf{\color{forange}Jeszcze nie}
+      \begin{itemize}\small
+        \item[\todo] \textbf{Leniwość}: dziś \texttt{let} i argumenty liczone są ściśle,
+              leniwe są tylko CAF-y
+        \item[\todo] \textbf{Odśmiecanie}: MVP nie zwalnia pamięci
+        \item[\todo] Optymalizacje funkcyjne na dialekcie \texttt{funcy}
+        \item[\todo] Wektoryzacja (AVX-512) i GPU
+      \end{itemize}
+      \vspace{0.6em}
+      \begin{exampleblock}{Pierwszy kamień milowy}
+        \small Ścisły podzbiór języka kompiluje się do natywnego pliku wykonywalnego.
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Od funkcyjnego IR do pliku wykonywalnego}
+% =====================================================================
+
+\begin{frame}[fragile]{Kod funkcyjny to prawie SSA}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \small Każda nazwa wiązana jest \textbf{raz} -- dokładnie jak w SSA,
+      formie używanej wewnątrz LLVM i MLIR. Większość konstrukcji przechodzi 1:1:
+      \vspace{0.4em}
+
+      \scriptsize\setlength{\tabcolsep}{4pt}
+      \begin{tabular}{ll}
+        \toprule
+        \textbf{HIR} & \textbf{MLIR} \\
+        \midrule
+        \texttt{let x = e} & wartość SSA \\
+        \texttt{if} & \texttt{scf.if} z wynikiem \\
+        znane, pełne wywołanie & \texttt{func.call} \\
+        builtin skalarny & \texttt{arith.*} \\
+        \texttt{map} / \texttt{fold} & \texttt{linalg.generic} / \texttt{reduce} \\
+        \midrule
+        \texttt{pack}, \texttt{match} & \textbf{pudełko} + \texttt{scf.index\_switch} \\
+        częściowa aplikacja & \textbf{domknięcie} + trampolina \\
+        CAF & globalna + getter \\
+        \texttt{world}, \texttt{unit} & \texttt{i8 0} \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+\begin{lstlisting}[language=mlir]
+// fact po funcy-import
+func.func @fact(%arg0: i32) -> i32 {
+  %c0 = arith.constant 0 : i32
+  %0 = call @_func_3(%arg0, %c0)       // n == 0
+  %1 = scf.if %0 -> (i32) {
+    %c1 = arith.constant 1 : i32
+    scf.yield %c1 : i32
+  } else {
+    %2 = func.call @_func_6(%arg0, %c1) // n - 1
+    %3 = func.call @fact(%2)
+    %4 = func.call @_func_7(%arg0, %3)  // n * ...
+    scf.yield %4 : i32
+  }
+  return %1 : i32
+}
+\end{lstlisting}
+      \small Dolna część tabeli to konstrukcje \textbf{funkcyjne} -- im poświęcone są kolejne slajdy.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Typy algebraiczne: \texttt{pack} i \texttt{match}}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+\begin{lstlisting}[language=mlir]
+// (++) w dialekcie funcy
+%0 = funcy.match %l tags [0, 1] : !funcy.pack {
+^bb0(%x: i32, %xs: !funcy.pack):       // Cons
+  %1 = func.call @"++"(%xs, %r)
+  %2 = func.call @Cons(%x, %1)
+  funcy.yield %2 : !funcy.pack
+}, {                                    // Nil
+  funcy.yield %r : !funcy.pack
+}
+\end{lstlisting}
+      \centering\scriptsize $\Downarrow$ \texttt{funcy-to-rt}
+\begin{lstlisting}[language=mlir]
+%tag = llvm.load %l : !llvm.ptr -> i64
+%0 = scf.index_switch %tag -> !llvm.ptr
+case 0 { %x  = llvm.load (gep %l[0, 1]) : i32
+         %xs = llvm.load (gep %l[0, 2]) : !llvm.ptr
+         ... scf.yield %2 }
+case 1 { scf.yield %r }
+default { llvm.call @funcy_rt_error(@msg)
+          %p = ub.poison ; scf.yield %p }
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \node[cell, fill=forange!15, minimum width=12mm] (t) {i64 tag};
+        \node[cell, right=-\pgflinewidth of t, minimum width=10mm] (f1) {i32 x};
+        \node[cell, right=-\pgflinewidth of f1, minimum width=12mm] (f2) {ptr xs};
+        \node[left=3mm of t, font=\scriptsize] (p) {\texttt{!llvm.ptr}};
+        \draw[arr] (p) -- (t);
+        \node[above=1mm of f1, font=\tiny, fgray] {pudełko \texttt{Cons} na stercie};
+      \end{tikzpicture}
+      \vspace{0.3em}
+      \begin{itemize}\small
+        \item \texttt{pack} = wskaźnik na pudełko \texttt{\{tag, pola\ldots\}}
+              alokowane przez \texttt{funcy\_rt\_alloc}
+        \item Układ pudełka = \textbf{układ struktury C} o tych samych polach
+              $\Rightarrow$ darmowa współpraca z C
+        \item \texttt{match} to \textbf{lokalny} \texttt{switch} po tagu, a nie wywołanie runtime'u:
+              LLVM widzi wszystko i wybiera tablicę skoków lub ciąg porównań
+        \item Nieznany tag $\rightarrow$ \texttt{funcy\_rt\_error} (np.\ niepełne dopasowanie)
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Funkcje jako wartości: domknięcia}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+\begin{lstlisting}[language=funcy]
+endl = putchar '\n';   -- putchar ma 2 argumenty
+\end{lstlisting}
+      \centering $\Downarrow$
+\begin{lstlisting}[language=mlir]
+%c = funcy.closure_create @putchar(%c10_i8) : (i8)
+       -> !funcy.closure<(!funcy.world) -> !funcy.world>
+...
+%w2 = funcy.closure_app %c(%w)
+\end{lstlisting}
+      \centering\scriptsize $\Downarrow$ \texttt{funcy-rt-prepare} + \texttt{funcy-to-rt}
+\begin{lstlisting}[language=mlir]
+// trampolina generowana przez kompilator
+func.func private @putchar$clo1(%env: !llvm.ptr,
+                                %w: i8) -> i8 {
+  %p = llvm.getelementptr %env[0, 1]  // struct<(ptr, i8)>
+  %c = llvm.load %p : !llvm.ptr -> i8
+  %r = call @putchar(%c, %w) : (i8, i8) -> i8
+  return %r : i8
+}
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \node[cell, fill=fblue!15, minimum width=14mm] (c) {ptr code};
+        \node[cell, right=-\pgflinewidth of c, minimum width=12mm] (a) {i8 '\textbackslash n'};
+        \node[left=3mm of c, font=\scriptsize] (p) {\texttt{endl}};
+        \draw[arr] (p) -- (c);
+        \node[stage, below=5mm of c, font=\tiny\ttfamily] (tr) {@putchar\$clo1};
+        \draw[arr] (c) -- (tr);
+      \end{tikzpicture}
+      \vspace{0.3em}
+      \begin{itemize}\small
+        \item Domknięcie = pudełko \texttt{\{wskaźnik na kod, przechwycone argumenty\}}
+        \item Kod to \textbf{trampolina} \texttt{f\$clo<k>}: odczytuje $k$ przechwyconych
+              argumentów i woła \texttt{f}
+        \item Aplikacja: wczytaj \texttt{code}, wywołaj \texttt{code(env, args\ldots)}
+              -- \textbf{bez udziału runtime'u}
+        \item Ten sam mechanizm obsługuje \texttt{map f t}: wywołanie domknięcia w ciele pętli
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{CAF-y, wejście/wyjście i start programu}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{CAF -- leniwa stała globalna}
+      \begin{itemize}\small
+        \item Trzy symbole: wartość \texttt{x\$val}, stan \texttt{x\$state}, getter \texttt{x\$get}
+        \item Stany: \texttt{uninit} $\rightarrow$ \texttt{evaluating} $\rightarrow$ \texttt{ready}
+        \item Liczona \textbf{raz}, przy pierwszym odczycie, potem z pamięci
+        \item Odczyt w stanie \texttt{evaluating} = CAF zależy od siebie
+              $\Rightarrow$ błąd zamiast zawieszenia (\emph{black hole} w GHC)
+      \end{itemize}
+      \vspace{0.3em}
+\begin{lstlisting}[language=mlir]
+func.func @_lang_start() -> i8 {
+  %m = call @main$get() : () -> !llvm.ptr  // CAF
+  %w = arith.constant 0 : i8               // świat
+  ... // aplikacja domknięcia main do świata
+}
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{IO i błędy}
+      \begin{itemize}\small
+        \item \texttt{world} i \texttt{unit} $\rightarrow$ \texttt{i8 0} -- token istnieje tylko
+              po to, by wymusić kolejność
+        \item \texttt{putchar} $\rightarrow$ \texttt{funcy\_rt\_putchar}, \texttt{error} $\rightarrow$ \texttt{funcy\_rt\_error}
+        \item Wywołań funkcji zewnętrznych LLVM nie przestawia $\Rightarrow$ kolejność IO zachowana
+      \end{itemize}
+      \vspace{0.3em}
+      \textbf{Start i linkowanie}
+      \begin{itemize}\small
+        \item \texttt{main} w C (\texttt{libfuncyrt\_main}): \texttt{funcy\_rt\_init} $\rightarrow$
+              \texttt{\_lang\_start} $\rightarrow$ \texttt{funcy\_rt\_shutdown}
+        \item Wszystko poza \texttt{\_lang\_start} ma \textbf{linkage internal}:
+              brak konfliktów z libc, a LLVM może swobodnie inline'ować
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Demo}
+% =====================================================================
+
+\begin{frame}[fragile]{Demo: \texttt{fact.fl} $\rightarrow$ plik wykonywalny $\rightarrow$ \texttt{objdump}}
+  \begin{columns}[T]
+    \begin{column}{0.44\textwidth}
+\begin{lstlisting}[language=shell]
+# frontend: .fl -> HIR
+cd frontend/examples
+../target/debug/funcyc fact.fl > fact.hir
+# backend: HIR -> plik wykonywalny
+../../funcyc.sh fact.hir -O2 -o fact && ./fact
+120
+objdump -d fact
+\end{lstlisting}
+      {\tiny\color{fgray} całość: \texttt{docs/presentations/pres2/demo.sh}}
+      \vspace{0.4em}
+\begin{lstlisting}[language=funcy]
+fact n = if n == 0 then 1 else n * fact (n - 1);
+\end{lstlisting}
+      \small
+      \begin{itemize}
+        \item To \textbf{nie jest} nawet rekurencja ogonowa -- po wywołaniu jest jeszcze mnożenie
+        \item My nie robimy eliminacji rekurencji -- robi to \textbf{LLVM}:
+              wprowadza akumulator (\texttt{*} jest łączne) i zamienia wywołanie w pętlę
+        \item W całym programie \texttt{fact 5} jest liczone w czasie kompilacji:
+              \texttt{mov \$0x78,\%edi} ($= 120$)
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.27\textwidth}
+      \centering\scriptsize \texttt{-O0}
+\begin{lstlisting}[language=asm]
+<fact>:
+ sub   $0x18,%rsp
+ mov   %edi,0x14(%rsp)
+ xor   %esi,%esi
+ call  <_func_3>     # ==
+ test  $0x1,%al
+ jne   L1
+ jmp   L2
+L1:
+ mov   $0x1,%eax
+ ...
+L2:
+ mov   0x14(%rsp),%edi
+ mov   $0x1,%esi
+ call  <_func_6>     # -
+ mov   %eax,%edi
+ call  <fact>        # !
+ mov   0x14(%rsp),%edi
+ mov   %eax,%esi
+ call  <_func_7>     # *
+ ...
+ ret
+\end{lstlisting}
+    \end{column}
+    \begin{column}{0.25\textwidth}
+      \centering\scriptsize \texttt{-O2}
+\begin{lstlisting}[language=asm]
+<fact>:
+ mov   $0x1,%eax
+ test  %edi,%edi
+ je    L2
+L1:
+ imul  %edi,%eax
+ dec   %edi
+ jne   L1
+L2:
+ ret
+\end{lstlisting}
+      \vspace{0.4em}
+      \begin{exampleblock}{}
+        \scriptsize Rekurencja zniknęła: pętla \texttt{imul}/\texttt{dec}/\texttt{jne}
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Co dalej?}
+% =====================================================================
+
+\begin{frame}{Co jeszcze nie jest zaimplementowane}
+  \begin{columns}[T]
+    \begin{column}{0.32\textwidth}
+      \textbf{\color{fgreen}Język i frontend}
+      \begin{itemize}\small
+        \item Składnia tensorów z \textbf{kształtem w typie}
+        \item Lambdy i \texttt{letrec} w HIR (lambda lifting)
+        \item Analiza użycia i ścisłości
+        \item Więcej builtinów: \texttt{zipWith}, \texttt{generate}, \texttt{print}
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \textbf{\color{fblue}Semantyka funkcyjna}
+      \begin{itemize}\small
+        \item \textbf{Leniwość}: thunki, \texttt{force}; adnotacje użycia
+              decydują, co liczyć od razu
+        \item \textbf{Odśmiecanie} (np.\ Boehm GC za \texttt{funcy\_rt\_alloc})
+        \item Optymalizacje: znane domknięcie $\rightarrow$ \texttt{func.call},
+              \emph{case of known constructor}, statyczne \texttt{Nil}
+        \item Własna eliminacja rekurencji ogonowej ($\rightarrow$ \texttt{scf.while})
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \textbf{\color{forange}Wydajność i sprzęt}
+      \begin{itemize}\small
+        \item Formowanie regionów: CFG z DAG-ów czystych obliczeń
+        \item Fuzja \texttt{linalg}, wektoryzacja AVX-512
+        \item Ścieżka GPU: \texttt{gpu} $\rightarrow$ NVVM
+        \item Współpraca z C/C++ (FFI)
+        \item Benchmarki: C \texttt{-O3}, NumPy, PyTorch
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Podsumowanie}
+  \begin{itemize}
+    \item \textbf{Funcylang}: funkcyjny, statycznie typowany język w stylu Haskella;
+          IO przez jawny token świata.
+    \item \textbf{HIR}: wyspecyfikowany, w pełni otypowany kontrakt między frontendem w Rust
+          a backendem w C++/MLIR.
+    \item \textbf{Backend}: dialekt \texttt{funcy} i seria przejść usuwających kolejno konstrukcje
+          funkcyjne -- ADT, domknięcia, CAF-y, IO -- aż do czystego LLVM.
+    \item \textbf{Dziś}: przykładowe programy kompilują się end-to-end do natywnych plików wykonywalnych.
+    \item \textbf{Dalej}: leniwość, GC, optymalizacje funkcyjne, a potem tensory na CPU i GPU.
+  \end{itemize}
+  \vspace{1.5em}
+  \centering \Large Dziękujemy -- pytania?
+\end{frame}
+
+\end{document}

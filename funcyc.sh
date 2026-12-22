@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # funcyc.sh - compile a HIR file to a native executable (doc 05 §3.1 pipeline).
 #
-#   ./funcyc.sh prog.hir [-o out] [--emit=mlir|llvm|obj|exe] [--export-all]
-#               [--no-main] [--run] [extra.c|extra.o ...]
+#   ./funcyc.sh prog.hir [-o out] [-O0|-O1|-O2|-O3] [--emit=mlir|llvm|obj|exe]
+#               [--export-all] [--no-main] [--run] [extra.c|extra.o ...]
+#
+#   -O<n>         LLVM optimisation level for opt and llc (default -O2);
+#                 -O0 skips opt
 #
 #   --emit=mlir   stop after the MLIR pipeline (LLVM dialect)  -> out.mlir
-#   --emit=llvm   stop after mlir-translate                     -> out.ll
+#   --emit=llvm   stop after mlir-translate (+ opt)             -> out.ll
 #   --emit=obj    stop after llc                                -> out.o
 #   --emit=exe    link against the runtime (default)            -> out
 #   --export-all  keep every function external (C harnesses)
@@ -15,12 +18,12 @@
 # Environment overrides:
 #   FUNCY_BUILD  build dir with bin/funcy-{import,opt} and lib/libfuncyrt*.a
 #                (default: <repo>/build)
-#   LLVM_BIN     dir with mlir-translate and llc (default: derived from
+#   LLVM_BIN     dir with mlir-translate, opt and llc (default: derived from
 #                LLVM_DIR in $FUNCY_BUILD/CMakeCache.txt)
 #   CC           C compiler/linker driver (default: cc)
 set -euo pipefail
 
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 die() { echo "funcyc: $*" >&2; exit 1; }
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,12 +36,13 @@ if [[ -z "${LLVM_BIN:-}" ]]; then
   LLVM_BIN="$(cd "$llvm_dir/../../.." && pwd)/bin" # <llvm-build>/lib/cmake/llvm -> <llvm-build>/bin
 fi
 
-input="" out="" emit="exe" export_all=0 no_main=0 run=0
+input="" out="" olevel=2 emit="exe" export_all=0 no_main=0 run=0
 extra=()
 while (($#)); do
   case "$1" in
     -h|--help) usage ;;
     -o) [[ $# -ge 2 ]] || die "-o needs an argument"; out="$2"; shift ;;
+    -O[0-3]) olevel="${1#-O}" ;;
     --emit=*) emit="${1#--emit=}" ;;
     --export-all) export_all=1 ;;
     --no-main) no_main=1 ;;
@@ -63,7 +67,7 @@ if [[ -z "$out" ]]; then
 fi
 
 for tool in "$FUNCY_BUILD/bin/funcy-import" "$FUNCY_BUILD/bin/funcy-opt" \
-            "$LLVM_BIN/mlir-translate" "$LLVM_BIN/llc"; do
+            "$LLVM_BIN/mlir-translate" "$LLVM_BIN/opt" "$LLVM_BIN/llc"; do
   [[ -x "$tool" ]] || die "missing tool: $tool (build first: cmake --build build)"
 done
 
@@ -91,12 +95,16 @@ finalize="--funcy-rt-finalize"
   -o "$tmp/$base.llvm.mlir"
 [[ "$emit" != mlir ]] || { cp "$tmp/$base.llvm.mlir" "$out"; exit 0; }
 
-# 2. LLVM dialect -> LLVM IR
+# 2. LLVM dialect -> LLVM IR (-> optimised LLVM IR)
 "$LLVM_BIN/mlir-translate" --mlir-to-llvmir "$tmp/$base.llvm.mlir" -o "$tmp/$base.ll"
+if ((olevel > 0)); then
+  "$LLVM_BIN/opt" -O"$olevel" -S "$tmp/$base.ll" -o "$tmp/$base.opt.ll"
+  mv "$tmp/$base.opt.ll" "$tmp/$base.ll"
+fi
 [[ "$emit" != llvm ]] || { cp "$tmp/$base.ll" "$out"; exit 0; }
 
 # 3. LLVM IR -> object
-"$LLVM_BIN/llc" -O2 -filetype=obj -relocation-model=pic "$tmp/$base.ll" -o "$tmp/$base.o"
+"$LLVM_BIN/llc" -O"$olevel" -filetype=obj -relocation-model=pic "$tmp/$base.ll" -o "$tmp/$base.o"
 [[ "$emit" != obj ]] || { cp "$tmp/$base.o" "$out"; exit 0; }
 
 # 4. link against the runtime (main first: it references _lang_start and the runtime)
