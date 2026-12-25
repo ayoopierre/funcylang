@@ -124,6 +124,12 @@ bool fromJSON(const json::Value &v, MatchExpr::Alt &a, json::Path p) {
          m.map("body", a._body);
 }
 
+bool fromJSON(const json::Value &v, SrcLoc &s, json::Path p) {
+  json::ObjectMapper m(v, p);
+  return m && m.map("path", s.path) && m.map("line", s.line) &&
+         m.map("col", s.col);
+}
+
 static Ptr<CharExpr> parseChar(const json::Value &v, json::Path p) {
   json::ObjectMapper m(v, p);
   Str val;
@@ -173,7 +179,10 @@ bool fromJSON(const json::Value &v, E &out, json::Path p) {
   else if (k == "if")    out = exprNode<IfExpr, E, E, E>(v, p, "cond", "then", "else");
   else if (k == "match") out = exprNode<MatchExpr, E, std::vector<MatchExpr::Alt>>(v, p, "scrutinee", "alts");
   else if (k == "pack")  out = exprNode<PackExpr, std::uint64_t, std::uint64_t>(v, p, "tag", "arity");
-  else if (k == "int")   out = node<IntExpr, int>(v, p, "val");
+  else if (k == "i32")   out = node<I32Expr, int>(v, p, "val");
+  else if (k == "i64")   out = node<I64Expr, std::int64_t>(v, p, "val");
+  else if (k == "f32")   out = node<F32Expr, double>(v, p, "val");
+  else if (k == "f64")   out = node<F64Expr, double>(v, p, "val");
   else if (k == "char")  out = parseChar(v, p);
   else if (k == "true")  out = node<TrueExpr>(v, p);
   else if (k == "false") out = node<FalseExpr>(v, p);
@@ -186,7 +195,15 @@ bool fromJSON(const json::Value &v, E &out, json::Path p) {
   }
   /* clang-format on */
 
-  return out != nullptr;
+  if (!out)
+    return false;
+
+  /* Any expression may carry its source location */
+  SrcLoc src;
+  if (!json::ObjectMapper(v, p).mapOptional("src", src))
+    return false;
+  out->setSrcLoc(std::move(src));
+  return true;
 }
 
 bool fromJSON(const json::Value &v, Ptr<FuncDef> &out, json::Path p) {

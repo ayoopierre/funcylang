@@ -124,11 +124,15 @@ private:
   }
 
   /*
-    We currentlly do not keep loc information in hir exprs. This
-    requires small change to parser - once that is done we may
-    change location access here.
+    Source location given by the frontend, or just the name of
+    the HIR file when the expression does not have one.
   */
-  ::mlir::Location loc(const hir::Expr &) const { return fileLoc; }
+  ::mlir::Location loc(const hir::Expr &e) {
+    const hir::SrcLoc &src = e.getSrcLoc();
+    if (src.path.empty())
+      return fileLoc;
+    return ::mlir::FileLineColLoc::get(&ctx, src.path, src.line, src.col);
+  }
 
   funcyd::UsageAttr usageAttr(hir::Usage usage) {
     return funcyd::UsageAttr::get(&ctx, toUsage(usage));
@@ -305,7 +309,7 @@ private:
 
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::FuncRefExpr &funcRefExpr) {
-  /* 
+  /*
     We translate normal function refrence to closure with no
     bound args. This will simplify calling later (basically
     we will have app expr which refrences closure SSA)
@@ -524,9 +528,9 @@ HirImporter::hirBlt_Slice(const hir::AppExpr &app) {
       visitAll(app.getArgs());
   if (::mlir::failed(ops))
     return ::mlir::failure();
-  return funcyd::funcySliceOp::create(
-             builder, loc(app), fromHirType(app.getType()), ops->front(),
-             ::mlir::ValueRange(*ops).drop_front())
+  return funcyd::funcySliceOp::create(builder, loc(app),
+                                      fromHirType(app.getType()), ops->front(),
+                                      ::mlir::ValueRange(*ops).drop_front())
       .getResult();
 }
 
@@ -612,7 +616,8 @@ HirImporter::visit_impl(const hir::IfExpr &ifExpr) {
 }
 
 /*
- Similar to if expr however we match by tag. This creates variadic number of regions
+ Similar to if expr however we match by tag. This creates variadic number of
+ regions
 */
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::MatchExpr &matchExpr) {
@@ -672,12 +677,34 @@ HirImporter::visit_impl(const hir::PackExpr &packExpr) {
 }
 
 ::llvm::FailureOr<::mlir::Value>
-HirImporter::visit_impl(const hir::IntExpr &intExpr) {
+HirImporter::visit_impl(const hir::I32Expr &i32Expr) {
   return ::mlir::arith::ConstantOp::create(
-             builder, loc(intExpr),
-             builder.getIntegerAttr(builder.getI32Type(),
-                                    ::llvm::APInt(32, intExpr.getVal(),
-                                                  /*isSigned=*/true)))
+             builder, loc(i32Expr),
+             builder.getIntegerAttr(builder.getI32Type(), i32Expr.getVal()))
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::I64Expr &i64Expr) {
+  return ::mlir::arith::ConstantOp::create(
+             builder, loc(i64Expr),
+             builder.getIntegerAttr(builder.getI64Type(), i64Expr.getVal()))
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::F32Expr &f32Expr) {
+  return ::mlir::arith::ConstantOp::create(
+             builder, loc(f32Expr),
+             builder.getFloatAttr(builder.getF32Type(), f32Expr.getVal()))
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::F64Expr &f64Expr) {
+  return ::mlir::arith::ConstantOp::create(
+             builder, loc(f64Expr),
+             builder.getFloatAttr(builder.getF64Type(), f64Expr.getVal()))
       .getResult();
 }
 

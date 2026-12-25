@@ -5,8 +5,8 @@
 #include <utility>
 #include <vector>
 
-#include <funcy/utils.hpp>
 #include <funcy/hir/hirTypes.h>
+#include <funcy/utils.hpp>
 
 namespace funcy::hir {
 
@@ -20,8 +20,11 @@ struct Binding {
   Ptr<Type> type;
 };
 
+/* Position in the funcylang source. Path is empty when it is not known */
 struct SrcLoc {
   std::string path;
+  unsigned line = 0;
+  unsigned col = 0;
 };
 
 class Expr {
@@ -29,8 +32,8 @@ public:
   // clang-format off
   enum class Kind {
     Func, Caf, Blt, Loc, App, Let, If,
-    Match, Pack, Int, Char, True, False,
-    Unit, World, Error
+    Match, Pack, I32, I64, F32, F64, Char,
+    True, False, Unit, World, Error
   };
   // clang-format on
 
@@ -38,6 +41,7 @@ public:
   /* Type of the value this expression evaluates to */
   inline const Type &getType() const { return *type; }
   inline const SrcLoc &getSrcLoc() const { return srcLoc; }
+  inline void setSrcLoc(SrcLoc loc) { srcLoc = std::move(loc); }
 
   virtual ~Expr() = default;
 
@@ -216,23 +220,24 @@ private:
   std::uint64_t _arity;
 };
 
-/*
-Add literal expression as intermediate class?
-Literals have a single possible type, so they set it themselves.
-*/
-class IntExpr : public Expr {
+template <Expr::Kind K, typename TypeT, typename ValT>
+class NumberExpr : public Expr {
 public:
-  IntExpr(int val) : Expr(Kind::Int, std::make_unique<I32Type>()), _val(val) {}
+  NumberExpr(ValT val) : Expr(K, std::make_unique<TypeT>()), _val(val) {}
 
-  inline static bool classof(const Expr *e) {
-    return e->getKind() == Kind::Int;
-  }
+  inline static bool classof(const Expr *e) { return e->getKind() == K; }
 
-  inline const int &getVal(void) const { return _val; }
+  inline ValT getVal(void) const { return _val; }
 
 private:
-  int _val;
+  ValT _val;
 };
+
+using I32Expr = NumberExpr<Expr::Kind::I32, I32Type, int>;
+using I64Expr = NumberExpr<Expr::Kind::I64, I64Type, std::int64_t>;
+/* Both hold a double (JSON number), f32 is rounded when it is lowered */
+using F32Expr = NumberExpr<Expr::Kind::F32, F32Type, double>;
+using F64Expr = NumberExpr<Expr::Kind::F64, F64Type, double>;
 
 class CharExpr : public Expr {
 public:

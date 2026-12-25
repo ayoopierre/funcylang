@@ -1,0 +1,14 @@
+{
+  "cafs": [
+    {
+      "name": "a",
+      "type": { "name": "i32" },
+      "body": {
+        "expr": "loc",
+        "type": { "name": "i32" },
+        "src": { "path": "prog.fl", "line": 3, "col": 9 },
+        "loc": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "cafs": [
+    { "name": "a", "type": { "name": "i32" }, "body": { "expr": "i32", "val": -7 } },
+    { "name": "b", "type": { "name": "i64" }, "body": { "expr": "i64", "val": -9223372036854775808 } },
+    { "name": "c", "type": { "name": "f32" }, "body": { "expr": "f32", "val": 0.1 } },
+    { "name": "d", "type": { "name": "f64" }, "body": { "expr": "f64", "val": 3 } }
+  ]
+}

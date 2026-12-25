@@ -90,7 +90,12 @@ Expressions form the bodies of functions and CAFs and might be also nested insid
 	...
 }
 ```
-**Every expression carries a `"type"` field: the type of the value it evaluates to.** The only exceptions are literals (*int*, *char*, *true*, *false*, *unit*, *world*), which have a single possible type and so carry no `"type"` field, and *error*, whose `"type"` is optional. Each expression becomes one or more MLIR ops, and the type of the resulting value is read directly from this field. Some annotations are redundant (eg. a *loc* has the same type as its binding). They are kept on purpose so that the translation of a node never needs to look anything up.
+**Every expression carries a `"type"` field: the type of the value it evaluates to.** The only exceptions are literals (*i32*, *i64*, *f32*, *f64*, *char*, *true*, *false*, *unit*, *world*), which have a single possible type and so carry no `"type"` field, and *error*, whose `"type"` is optional. Each expression becomes one or more MLIR ops, and the type of the resulting value is read directly from this field. Some annotations are redundant (eg. a *loc* has the same type as its binding). They are kept on purpose so that the translation of a node never needs to look anything up.
+
+Every expression (including literals) may also carry an optional `"src"` field: its position in the funcylang source, with `line` and `col` counted from 1. It becomes the MLIR location of the ops emitted for the expression and is used in diagnostics. Without it, the location is just the name of the HIR file.
+```json
+"src": { "path": "prog.fl", "line": 3, "col": 9 }
+```
 ## *func*
 A reference to a global function with the given name.
 
@@ -437,7 +442,7 @@ Here `inc = add 1` is a function-typed CAF built by partial application, so it l
                     "name": "add"
                 },
                 "args": [
-                    { "expr": "int", "val": 1 }
+                    { "expr": "i32", "val": 1 }
                 ]
             }
         }

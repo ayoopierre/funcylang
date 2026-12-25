@@ -32,7 +32,7 @@
                 "type": { "name": "i32" },
                 "scrutinee": { "expr": "loc", "type": { "name": "pack" }, "loc": 1 },
                 "alts": [
-                    { "tag": 0, "binds": [], "body": { "expr": "int", "val": 0 } },
+                    { "tag": 0, "binds": [], "body": { "expr": "i32", "val": 0 } },
                     {
                         "tag": 1,
                         "binds": [
@@ -140,7 +140,7 @@
                     "arity": 2
                 },
                 "args": [
-                    { "expr": "int", "val": 1 },
+                    { "expr": "i32", "val": 1 },
                     {
                         "expr": "app",
                         "type": { "name": "pack" },
@@ -155,7 +155,7 @@
                             "arity": 2
                         },
                         "args": [
-                            { "expr": "int", "val": 2 },
+                            { "expr": "i32", "val": 2 },
                             {
                                 "expr": "pack",
                                 "type": { "name": "pack" },

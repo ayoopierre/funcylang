@@ -1,0 +1,7 @@
+// The optional "src" field becomes the MLIR location, seen in diagnostics.
+// RUN: not funcy-import %S/Inputs/src-loc.hir 2>&1 | FileCheck %s
+// CHECK: loc("prog.fl":3:9): error: reference to unbound loc 0
+// RUN: funcy-import %S/Inputs/src-loc.hir --dump-hir | FileCheck %s --check-prefix=DUMP
+// DUMP: "path": "prog.fl"
+// DUMP: "line": 3
+// DUMP: "col": 9
