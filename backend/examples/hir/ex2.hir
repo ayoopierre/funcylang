@@ -91,7 +91,7 @@
                     },
                     "name": "add"
                 },
-                "args": [{ "expr": "int", "val": 1 }]
+                "args": [{ "expr": "i32", "val": 1 }]
             }
         },
         {
@@ -169,7 +169,7 @@
                             },
                             "name": "inc"
                         },
-                        { "expr": "int", "val": 1 }
+                        { "expr": "i32", "val": 1 }
                     ]
                 },
                 "body": {

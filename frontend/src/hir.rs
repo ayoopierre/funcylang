@@ -261,7 +261,7 @@ impl TExpr {
             }
             Expr::I32(val) => {
                 json!({
-                    "expr": "int", // TODO change back to i32
+                    "expr": "i32",
                     "val": val,
                 })
             }

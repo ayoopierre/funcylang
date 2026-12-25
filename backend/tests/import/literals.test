@@ -1,0 +1,6 @@
+// Number literals, one expression kind per type.
+// RUN: funcy-import %S/Inputs/literals.hir | FileCheck %s
+// CHECK: arith.constant -7 : i32
+// CHECK: arith.constant -9223372036854775808 : i64
+// CHECK: arith.constant 1.000000e-01 : f32
+// CHECK: arith.constant 3.000000e+00 : f64

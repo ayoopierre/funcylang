@@ -24,7 +24,7 @@
                     },
                     "args": [
                         { "expr": "loc", "type": { "name": "i32" }, "loc": 1 },
-                        { "expr": "int", "val": 0 }
+                        { "expr": "i32", "val": 0 }
                     ]
                 },
                 "then": { "expr": "error" },
@@ -68,7 +68,7 @@
                     },
                     "args": [
                         { "expr": "loc", "type": { "name": "i32" }, "loc": 2 },
-                        { "expr": "int", "val": 0 }
+                        { "expr": "i32", "val": 0 }
                     ]
                 },
                 "then": { "expr": "unit" },

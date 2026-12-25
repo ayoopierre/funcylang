@@ -53,6 +53,12 @@ private:
     J.object([&] {
       J.attribute("expr", kind);
       J.attribute("type", e.getType().getName());
+      if (const SrcLoc &src = e.getSrcLoc(); !src.path.empty())
+        J.attributeObject("src", [&] {
+          J.attribute("path", src.path);
+          J.attribute("line", src.line);
+          J.attribute("col", src.col);
+        });
       fields();
     });
   }
@@ -78,11 +84,16 @@ private:
 
   static llvm::StringRef usageName(Usage u) {
     switch (u) {
-    case Usage::Unused: return "0";
-    case Usage::Maybe:  return "?";
-    case Usage::Once:   return "1";
-    case Usage::Strict: return "S";
-    case Usage::Lazy:   return "L";
+    case Usage::Unused:
+      return "0";
+    case Usage::Maybe:
+      return "?";
+    case Usage::Once:
+      return "1";
+    case Usage::Strict:
+      return "S";
+    case Usage::Lazy:
+      return "L";
     }
     return "<invalid>";
   }
@@ -158,8 +169,20 @@ void HirDumper::visit_impl(const PackExpr &e) {
   });
 }
 
-void HirDumper::visit_impl(const IntExpr &e) {
-  expr(e, "int", [&] { J.attribute("val", e.getVal()); });
+void HirDumper::visit_impl(const I32Expr &e) {
+  expr(e, "i32", [&] { J.attribute("val", e.getVal()); });
+}
+
+void HirDumper::visit_impl(const I64Expr &e) {
+  expr(e, "i64", [&] { J.attribute("val", e.getVal()); });
+}
+
+void HirDumper::visit_impl(const F32Expr &e) {
+  expr(e, "f32", [&] { J.attribute("val", e.getVal()); });
+}
+
+void HirDumper::visit_impl(const F64Expr &e) {
+  expr(e, "f64", [&] { J.attribute("val", e.getVal()); });
 }
 
 void HirDumper::visit_impl(const CharExpr &e) {
