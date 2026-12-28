@@ -46,8 +46,8 @@ namespace funcy::funcyd {
   auto callee = symbolTable.lookupNearestSymbolFrom<::mlir::func::FuncOp>(
       *this, getCallableAttr());
   if (!callee)
-    return emitOpError("'") << getCallable()
-                            << "' does not reference a valid function";
+    return emitOpError("'")
+           << getCallable() << "' does not reference a valid function";
 
   ::mlir::FunctionType calleeType = callee.getFunctionType();
   ::mlir::FunctionType closureSig = getResult().getType().getSignature();
@@ -74,8 +74,7 @@ namespace funcy::funcyd {
   ::mlir::FunctionType sig = getClosure().getType().getSignature();
 
   if (::mlir::TypeRange(getArgs()) != ::mlir::TypeRange(sig.getInputs()))
-    return emitOpError("argument types do not match closure signature ")
-           << sig;
+    return emitOpError("argument types do not match closure signature ") << sig;
   if (sig.getNumResults() != 1 || sig.getResult(0) != getResult().getType())
     return emitOpError("result type does not match closure signature ") << sig;
 
@@ -225,5 +224,33 @@ funcyCafRefOp::verifySymbolUses(::mlir::SymbolTableCollection &symbolTable) {
   if (getInit().getType() != elem || getResult().getType() != elem)
     return emitOpError("init and result must have the element type ") << elem;
   return ::mlir::success();
+}
+
+::mlir::OpFoldResult
+funcyTensorViewOp::fold(funcyTensorViewOp::FoldAdaptor adaptor) {
+  (void)adaptor;
+  ::mlir::Value arg = getOperand();
+
+  if (auto parentOp = arg.getDefiningOp<funcyTensorPublishOp>()) {
+    if (parentOp->getNumOperands() != 1)
+      return {};
+    return parentOp->getOperands()[0];
+  }
+
+  return {};
+};
+
+::mlir::OpFoldResult
+funcyTensorPublishOp::fold(funcyTensorPublishOp::FoldAdaptor adaptor) {
+  (void)adaptor;
+  ::mlir::Value arg = getOperand();
+
+  if (auto parentOp = arg.getDefiningOp<funcyTensorViewOp>()) {
+    if (parentOp->getNumOperands() != 1)
+      return {};
+    return parentOp->getOperands()[0];
+  }
+
+  return {};
 }
 } // namespace funcy::funcyd

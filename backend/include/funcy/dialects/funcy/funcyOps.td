@@ -12,6 +12,8 @@ include "mlir/IR/SymbolInterfaces.td"               // Symbol, SymbolTable
 include "mlir/IR/OpAsmInterface.td"
 include "mlir/IR/RegionKindInterface.td"
 
+include "mlir/Dialect/LLVMIR/LLVMOpBase.td"   // LLVM_AnyPointer
+
 // Most of those operations have 1-1 mappings with some MLIR builtin dialect op.
 // Constant operations - one per HIR literal
 class funcyConstOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
@@ -466,5 +468,47 @@ def funcyPutCharOp : funcyOp<"putchar", [MemoryEffects<[MemWrite]>]>{
     let assemblyFormat = [{
         $world `,` $value attr-dict
     }];
+}
+
+// Tensor related functions
+def funcyTensorViewOp : funcyOp<"tensor_view", [Pure]>{
+    let summary = "Create read-only tensor view from pointer";
+
+    let arguments = (ins
+        LLVM_AnyPointer:$buffer
+    );
+
+    let results = (outs
+        AnyStaticShapeTensor:$result
+    );
+
+    let assemblyFormat = [{
+        $buffer attr-dict `:` type($buffer) `to` type($result)
+    }];
+
+    let hasFolder = 1; // view(publish(t)) -> t
+}
+
+def funcyTensorPublishOp : funcyOp<"tensor_publish", [Pure]>{
+    let summary = "Create a pointer from a tensor";
+    let description = [{
+        Create a pointer from a tensor. This is used as a portable
+        representation passed around between boundaries of straight-
+        line tensor code.
+    }];
+
+    let arguments = (ins
+        AnyStaticShapeTensor:$tensor
+    );
+
+    let results = (outs
+        LLVM_AnyPointer:$buffer
+    );
+
+    let assemblyFormat = [{
+        $tensor attr-dict `:` type($tensor) `to` type($buffer)
+    }];
+
+    let hasFolder = 1; // publish(view(p)) -> p
 }
 #endif

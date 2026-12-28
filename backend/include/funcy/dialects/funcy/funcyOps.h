@@ -17,6 +17,8 @@
 #include <mlir/Interfaces/FunctionInterfaces.h>
 #include <mlir/Interfaces/ControlFlowInterfaces.h>
 
+#include <mlir/Dialect/LLVMIR/LLVMDialect.h>
+
 /* Custom builder dependency */
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 

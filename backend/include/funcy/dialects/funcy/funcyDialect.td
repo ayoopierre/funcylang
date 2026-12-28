@@ -23,7 +23,8 @@ def funcyDialect : Dialect
         "::mlir::func::FuncDialect",
         "::mlir::scf::SCFDialect",
         "::mlir::arith::ArithDialect",
-        "::mlir::linalg::LinalgDialect"
+        "::mlir::linalg::LinalgDialect",
+        "::mlir::LLVM::LLVMDialect"
     ];
 
     // Once folds are implemented provide constant materialization

@@ -23,4 +23,5 @@ target_link_libraries(funcy_dialect
     MLIRSCFDialect
     MLIRArithDialect
     MLIRLinalgDialect
+    MLIRLLVMDialect
 )
