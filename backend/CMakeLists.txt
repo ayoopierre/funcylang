@@ -84,6 +84,9 @@ file(GLOB_RECURSE FUNCY_LOWER_SRCS
 
 add_library(funcy_lowering 
   ${FUNCY_LOWER_SRCS}
+  # IDK why this wasnt visible to cmake for some time...
+  # Keep if fails during build again idk... 
+  # "lib/conversions/funcyTensorAbi.cpp"
 )
 add_library(funcy::lowering ALIAS funcy_lowering)
 add_dependencies(funcy_lowering FuncyConversionPassIncGen)
