@@ -28,6 +28,20 @@ def FuncyToStd : Pass<"funcy-to-std", "::mlir::ModuleOp"> {
     ];
 }
 
+def FuncyTensorAbi : Pass<"funcy-tensor-abi", "::mlir::ModuleOp"> {
+    let summary = "Introduce tensor views/publications";
+    let description = [{
+        Any new source of tensors is replaced with !funcy.tensor_publish
+        and any new sinks for tensors is replaced with !funcy.tensor_view.
+        In any intermediate straight-line tensor code tensors are managed
+        by MLIR in "-one-shot-bufferize" pass.
+    }];
+
+    let dependentDialects = [
+        "mlir::LLVM::LLVMDialect"
+    ];
+}
+
 def FuncyRuntimePrepare : Pass<"funcy-rt-prepare", "::mlir::ModuleOp"> {
     let summary = "Prepare module op for runtime pass";
     let description = [{
