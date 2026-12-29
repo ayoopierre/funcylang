@@ -38,7 +38,8 @@ def FuncyTensorAbi : Pass<"funcy-tensor-abi", "::mlir::ModuleOp"> {
     }];
 
     let dependentDialects = [
-        "mlir::LLVM::LLVMDialect"
+        "mlir::LLVM::LLVMDialect",
+        "funcy::funcyd::funcyDialect"
     ];
 }
 
