@@ -36,6 +36,20 @@ func.func @capture_scalar(%k: f32) -> !funcy.closure<(tensor<4xf32>) -> tensor<4
   return %c : !funcy.closure<(tensor<4xf32>) -> tensor<4xf32>>
 }
 
+func.func @at(%t: tensor<4xf32>, %i: index) -> f32 {
+  %0 = tensor.extract %t[%i] : tensor<4xf32>
+  return %0 : f32
+}
+
+// ONLY the capture is a tensor. The closure type lists the remaining arguments,
+// so it does not mention the tensor: checking just the signature misses this.
+// CHECK-LABEL: func.func @capture_only(
+// CHECK: funcy.closure_create @at(%{{.*}}) : (!llvm.ptr) -> !funcy.closure<(index) -> f32>
+func.func @capture_only(%t: tensor<4xf32>) -> !funcy.closure<(index) -> f32> {
+  %k = funcy.closure_create @at(%t) : (tensor<4xf32>) -> !funcy.closure<(index) -> f32>
+  return %k : !funcy.closure<(index) -> f32>
+}
+
 // Higher order: the function has no tensor of its own, only inside a closure type.
 // CHECK-LABEL: func.func @forward(
 // CHECK-SAME: !funcy.closure<(!llvm.ptr) -> !llvm.ptr>) -> !funcy.closure<(!llvm.ptr) -> !llvm.ptr>
