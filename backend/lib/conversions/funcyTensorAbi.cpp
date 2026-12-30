@@ -320,6 +320,68 @@ private:
   }
 };
 
+struct CafRewritePattern : ::mlir::OpConversionPattern<funcyd::funcyCafOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyCafOp>::OpConversionPattern;
+
+public:
+  CafRewritePattern(::mlir::MLIRContext *ctx,
+                    const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<funcyd::funcyCafOp>(typeConverter, ctx) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyCafOp op, funcyd::funcyCafOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* We need to change signature only. Body has no operands and yield has
+     * separate pattern rewriter. */
+    (void)adaptor;
+
+    ::mlir::Type resultType = getTypeConverter()->convertType(op.getType());
+    if (!resultType)
+      return ::mlir::failure();
+
+    funcyd::funcyCafOp newOp = funcyd::funcyCafOp::create(
+        rewriter, op->getLoc(), op.getSymNameAttr(), resultType);
+    rewriter.inlineRegionBefore(op.getBody(), newOp.getBody(),
+                                newOp.getBody().end());
+
+    if (::mlir::failed(
+            rewriter.convertRegionTypes(&newOp.getBody(), *getTypeConverter())))
+      return ::mlir::failure();
+
+    rewriter.eraseOp(op);
+    return ::mlir::success();
+  }
+};
+
+struct CafRefRewritePattern
+    : ::mlir::OpConversionPattern<funcyd::funcyCafRefOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyCafRefOp>::OpConversionPattern;
+
+public:
+  CafRefRewritePattern(::mlir::MLIRContext *ctx,
+                       const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<funcyd::funcyCafRefOp>(typeConverter, ctx) {
+  }
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyCafRefOp op,
+                  funcyd::funcyCafRefOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* We just need consistent result type with rewritten CAF */
+    (void)adaptor;
+
+    ::mlir::Type resultType = getTypeConverter()->convertType(op.getResult());
+    if (!resultType)
+      return ::mlir::failure();
+
+    rewriter.replaceOpWithNewOp<funcyd::funcyCafRefOp>(op, resultType,
+                                                       op.getCaf());
+    return ::mlir::success();
+  }
+};
+
 struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
   using FuncyTensorAbiBase::FuncyTensorAbiBase;
 
@@ -356,7 +418,9 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
         ClosureAppRewritePattern,
         PackRewritePattern,
         MatchRewritePattern,
-        YieldRewritePattern
+        YieldRewritePattern,
+        CafRewritePattern,
+        CafRefRewritePattern
     >(ctx, typeConverter);
     // clang-format on
 
@@ -412,8 +476,17 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
           return typeConverter.isLegal(yieldOp->getOperandTypes());
         });
 
-    /* TODO: funcy.pack, funcy.match, funcy.yield,
-     * funcy.caf, funcy.caf_ref, print, scf.if, scf.yield */
+    target.addDynamicallyLegalOp<funcyd::funcyCafOp>(
+        [&](funcyd::funcyCafOp cafOp) {
+          return typeConverter.isLegal(cafOp.getType());
+        });
+
+    target.addDynamicallyLegalOp<funcyd::funcyCafRefOp>(
+        [&](funcyd::funcyCafRefOp cafRefOp) {
+          return typeConverter.isLegal(cafRefOp.getResult());
+        });
+
+    /* TODO: funcy.caf, funcy.caf_ref, print, scf.if, scf.yield */
 
     if (::mlir::failed(::mlir::applyPartialConversion(getOperation(), target,
                                                       std::move(patterns)))) {
