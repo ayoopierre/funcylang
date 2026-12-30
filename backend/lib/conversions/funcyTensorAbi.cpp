@@ -2,6 +2,7 @@
 #include <funcy/conversions/funcyToStd.h>
 #include <funcy/dialects/funcy/funcyDialect.h>
 #include <funcy/dialects/funcy/funcyOps.h>
+#include <funcy/dialects/funcy/funcyTypes.h>
 
 #include <mlir/Transforms/DialectConversion.h>
 /* NOTE: Found cool lazy concat range however it is not consistent with normal
@@ -14,6 +15,17 @@ namespace funcy {
 
 namespace {
 
+/* Convert every input and result type. Returns null if any of them fails. */
+static ::mlir::FunctionType
+convertFunctionType(const ::mlir::TypeConverter &typeConverter,
+                    ::mlir::FunctionType type) {
+  ::llvm::SmallVector<::mlir::Type> inputs, results;
+  if (::mlir::failed(typeConverter.convertTypes(type.getInputs(), inputs)) ||
+      ::mlir::failed(typeConverter.convertTypes(type.getResults(), results)))
+    return {};
+  return ::mlir::FunctionType::get(type.getContext(), inputs, results);
+}
+
 class FuncyTensorAbiTypeConverter : public ::mlir::TypeConverter {
 public:
   FuncyTensorAbiTypeConverter(::mlir::MLIRContext *ctx) {
@@ -23,6 +35,14 @@ public:
     addConversion([](::mlir::RankedTensorType t) {
       (void)t;
       return ::mlir::LLVM::LLVMPointerType::get(t.getContext());
+    });
+    /* A closure type holds a signature: convert the types inside it. Recursive,
+     * since convertTypes comes back here for a closure inside a closure. */
+    addConversion([this](funcyd::ClosureType t) -> ::mlir::Type {
+      auto signature = convertFunctionType(*this, t.getSignature());
+      if (!signature)
+        return {};
+      return funcyd::ClosureType::get(t.getContext(), signature);
     });
 
     addSourceMaterialization(
@@ -157,6 +177,69 @@ private:
   }
 };
 
+struct ClosureCreateRewritePattern
+    : ::mlir::OpConversionPattern<funcyd::funcyClosureCreateOp> {
+  using ::mlir::OpConversionPattern<
+      funcyd::funcyClosureCreateOp>::OpConversionPattern;
+
+public:
+  ClosureCreateRewritePattern(::mlir::MLIRContext *ctx,
+                              const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<funcyd::funcyClosureCreateOp>(typeConverter,
+                                                                  ctx) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyClosureCreateOp op,
+                  funcyd::funcyClosureCreateOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Since calle of the closure will be rewritten to match tensor ABI
+     * requirements, only thing we need to ensure is that we store result of
+     * tensor publish rather then tensor itself. The calle will be rewritten to
+     * accept pointer and unpack tensor via view. Additionally since we know
+     * that calle will be rewritten the resulting closure has to change
+     * signature. */
+
+    auto closureType =
+        getTypeConverter()->convertType(op.getResult().getType());
+
+    if (!closureType)
+      return ::mlir::failure();
+
+    rewriter.replaceOpWithNewOp<funcyd::funcyClosureCreateOp>(
+        op, closureType, op.getCallableAttr(), adaptor.getCaptures());
+    return ::mlir::success();
+  }
+};
+
+struct ClosureAppRewritePattern
+    : ::mlir::OpConversionPattern<funcyd::funcyClosureAppOp> {
+  using ::mlir::OpConversionPattern<
+      funcyd::funcyClosureAppOp>::OpConversionPattern;
+
+public:
+  ClosureAppRewritePattern(::mlir::MLIRContext *ctx,
+                           const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<funcyd::funcyClosureAppOp>(typeConverter,
+                                                               ctx) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyClosureAppOp op,
+                  funcyd::funcyClosureAppOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Similarlly to closure creation we need to first publish tensors that are
+     * operands of this op and legalize returned object */
+    ::mlir::Type t;
+    if (!(t = getTypeConverter()->convertType(op.getResult())))
+      return ::mlir::failure();
+
+    rewriter.replaceOpWithNewOp<funcyd::funcyClosureAppOp>(
+        op, t, adaptor.getOperands());
+    return ::mlir::success();
+  }
+};
+
 struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
   using FuncyTensorAbiBase::FuncyTensorAbiBase;
 
@@ -188,9 +271,11 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
     patterns.add<
         FuncOpRewritePattern,
         RetOpRewritePattern,
-        CallOpRewritePattern
+        CallOpRewritePattern,
+        ClosureCreateRewritePattern,
+        ClosureAppRewritePattern
     >(ctx, typeConverter);
-    //clang-format on
+    // clang-format on
 
     /* If either any operand or any return type is a tensor op is illegal and is
      * rewriten. This concerns only the signature. Since we inspect returns ops
@@ -199,18 +284,31 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
      * as single block may be terminated with diffrent return-like ops. */
     target.addDynamicallyLegalOp<::mlir::func::FuncOp>(
         [&](::mlir::func::FuncOp funcOp) {
-            return typeConverter.isSignatureLegal(funcOp.getFunctionType());
+          return typeConverter.isSignatureLegal(funcOp.getFunctionType());
         });
 
-    target.addDynamicallyLegalOp<::mlir::func::ReturnOp>([&](::mlir::func::ReturnOp retOp) {
-        return typeConverter.isLegal(retOp.getOperands());
-    });
+    target.addDynamicallyLegalOp<::mlir::func::ReturnOp>(
+        [&](::mlir::func::ReturnOp retOp) {
+          return typeConverter.isLegal(retOp.getOperands());
+        });
 
-    target.addDynamicallyLegalOp<::mlir::func::CallOp>([&](::mlir::func::CallOp callOp) {
-        return typeConverter.isLegal(callOp);
-    });
+    target.addDynamicallyLegalOp<::mlir::func::CallOp>(
+        [&](::mlir::func::CallOp callOp) {
+          return typeConverter.isLegal(callOp);
+        });
 
-    /* TODO: funcy.pack, funcy.match, funcy.yield, funcy.closure_create, funcy.closure_app, funcy.caf, funcy.caf_ref, print, scf.if, scf.yield */
+    target.addDynamicallyLegalOp<funcyd::funcyClosureCreateOp>(
+        [&](funcyd::funcyClosureCreateOp closureCreate) {
+          return typeConverter.isLegal(closureCreate.getOperation());
+        });
+
+    target.addDynamicallyLegalOp<funcyd::funcyClosureAppOp>(
+        [&](funcyd::funcyClosureAppOp closureApp) {
+          return typeConverter.isLegal(closureApp.getOperation());
+        });
+
+    /* TODO: funcy.pack, funcy.match, funcy.yield, funcy.closure_create,
+     * funcy.closure_app, funcy.caf, funcy.caf_ref, print, scf.if, scf.yield */
 
     if (::mlir::failed(::mlir::applyPartialConversion(getOperation(), target,
                                                       std::move(patterns)))) {
