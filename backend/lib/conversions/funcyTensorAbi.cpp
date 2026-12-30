@@ -9,6 +9,8 @@
  * ::llvm::Range type and cannot be used in MLIR API... */
 // #include <llvm/ADT/STLExtras.h>
 
+#include <mlir/Dialect/SCF/IR/SCF.h>
+
 namespace funcy {
 #define GEN_PASS_DEF_FUNCYTENSORABI
 #include <funcy/conversions/Passes.h.inc>
@@ -382,6 +384,62 @@ private:
   }
 };
 
+struct ScfYieldRewritePattern
+    : ::mlir::OpConversionPattern<::mlir::scf::YieldOp> {
+  using ::mlir::OpConversionPattern<::mlir::scf::YieldOp>::OpConversionPattern;
+
+public:
+  ScfYieldRewritePattern(::mlir::MLIRContext *ctx,
+                         const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<::mlir::scf::YieldOp>(typeConverter, ctx) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(::mlir::scf::YieldOp op,
+                  ::mlir::scf::YieldOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Same as funcy.yield op */
+    rewriter.replaceOpWithNewOp<::mlir::scf::YieldOp>(op,
+                                                      adaptor.getOperands());
+    return ::mlir::success();
+  }
+};
+
+struct ScfIfRewritePattern : ::mlir::OpConversionPattern<::mlir::scf::IfOp> {
+  using ::mlir::OpConversionPattern<::mlir::scf::IfOp>::OpConversionPattern;
+
+public:
+  ScfIfRewritePattern(::mlir::MLIRContext *ctx,
+                      const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<::mlir::scf::IfOp>(typeConverter, ctx) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(::mlir::scf::IfOp op, ::mlir::scf::IfOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* We essentially need to generate new op with changed signature and
+     * rewritten regions (the signature change has to be consistent with
+     * scf.yield region terminator pattern) */
+    ::llvm::SmallVector<::mlir::Type> resultTypes;
+    if (::mlir::failed(
+            getTypeConverter()->convertTypes(op->getResults(), resultTypes)))
+      return ::mlir::failure();
+
+    ::mlir::scf::IfOp newOp = ::mlir::scf::IfOp::create(
+        rewriter, op->getLoc(), resultTypes, adaptor.getCondition());
+    /* Since SCF IfOp regions accept no arguments we can inline original
+     * versions */
+    rewriter.inlineRegionBefore(op.getThenRegion(), newOp.getThenRegion(),
+                                newOp.getThenRegion().end());
+
+    rewriter.inlineRegionBefore(op.getElseRegion(), newOp.getElseRegion(),
+                                newOp.getElseRegion().end());
+
+    rewriter.replaceOp(op, newOp);
+    return ::mlir::success();
+  }
+};
+
 struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
   using FuncyTensorAbiBase::FuncyTensorAbiBase;
 
@@ -420,7 +478,9 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
         MatchRewritePattern,
         YieldRewritePattern,
         CafRewritePattern,
-        CafRefRewritePattern
+        CafRefRewritePattern,
+        ScfYieldRewritePattern,
+        ScfIfRewritePattern
     >(ctx, typeConverter);
     // clang-format on
 
@@ -486,7 +546,19 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
           return typeConverter.isLegal(cafRefOp.getResult());
         });
 
-    /* TODO: funcy.caf, funcy.caf_ref, print, scf.if, scf.yield */
+    target.addDynamicallyLegalOp<::mlir::scf::YieldOp>(
+        [&](::mlir::scf::YieldOp yieldOp) {
+          /* Only in context of SCF IfOp SCF YieldOp is a boundary... */
+          return !::llvm::isa<::mlir::scf::IfOp>(yieldOp->getParentOp()) ||
+                 typeConverter.isLegal(yieldOp->getOperandTypes());
+        });
+
+    target.addDynamicallyLegalOp<::mlir::scf::IfOp>(
+        [&](::mlir::scf::IfOp ifOp) {
+          /* SCF IfOp has no region operands... */
+          return typeConverter.isLegal(ifOp->getResultTypes());
+        });
+    /* TODO: print, scf.if, scf.yield */
 
     if (::mlir::failed(::mlir::applyPartialConversion(getOperation(), target,
                                                       std::move(patterns)))) {
