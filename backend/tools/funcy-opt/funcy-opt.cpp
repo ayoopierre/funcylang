@@ -16,6 +16,7 @@ int main(int argc, char **argv) {
   ::mlir::registerAllPasses();
   ::funcy::registerFuncyToStd(); // --funcy-to-std
   ::funcy::registerFuncyTensorAbiPass();
+  ::funcy::registerFuncyTensorAbiLowerPass();
   ::funcy::registerFuncyRuntimePreparePass(); // --funcy-rt-prepare
   ::funcy::registerFuncyToRuntimePass(); // --funcy-to-rt
   ::funcy::registerFuncyRuntimeFinalizePass(); // --funcy-rt-finalize

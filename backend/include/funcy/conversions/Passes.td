@@ -38,8 +38,17 @@ def FuncyTensorAbi : Pass<"funcy-tensor-abi", "::mlir::ModuleOp"> {
     }];
 
     let dependentDialects = [
-        "mlir::LLVM::LLVMDialect",
+        "::mlir::LLVM::LLVMDialect",
         "funcy::funcyd::funcyDialect"
+    ];
+}
+
+def FuncyTensorAbiLower : Pass<"funcy-tensor-abi-lower", "::mlir::ModuleOp">{
+    let summary = "Lower tensor view/publish into memref ops";
+
+    let dependentDialects = [
+        "::mlir::memref::MemRefDialect",
+        "::mlir::LLVM::LLVMDialect" // Call tensor allocation function
     ];
 }
 

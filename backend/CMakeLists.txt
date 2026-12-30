@@ -87,6 +87,7 @@ add_library(funcy_lowering
   # IDK why this wasnt visible to cmake for some time...
   # Keep if fails during build again idk... 
   # "lib/conversions/funcyTensorAbi.cpp"
+  "lib/conversions/funcyTensorAbiLower.cpp"
 )
 add_library(funcy::lowering ALIAS funcy_lowering)
 add_dependencies(funcy_lowering FuncyConversionPassIncGen)
