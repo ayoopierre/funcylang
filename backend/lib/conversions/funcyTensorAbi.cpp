@@ -440,6 +440,33 @@ private:
   }
 };
 
+/* Error op can be used in any expression and therefore is typed in funcylang.
+ * While result type in practise cannot be used since evaluation of this op will
+ * terminate the program we need to return to make this expression be allowed to
+ * be evaluated in any context. Since it does produce values it has to be
+ * consistently converted. */
+struct ErrorRewritePattern : ::mlir::OpConversionPattern<funcyd::funcyErrorOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyErrorOp>::OpConversionPattern;
+
+public:
+  ErrorRewritePattern(::mlir::MLIRContext *ctx,
+                      const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<funcyd::funcyErrorOp>(typeConverter, ctx) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyErrorOp op,
+                  funcyd::funcyErrorOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    ::mlir::Type resultType = getTypeConverter()->convertType(op.getResult());
+    if (!resultType)
+      return ::mlir::failure();
+
+    rewriter.replaceOpWithNewOp<funcyd::funcyErrorOp>(op, resultType);
+    return ::mlir::success();
+  }
+};
+
 struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
   using FuncyTensorAbiBase::FuncyTensorAbiBase;
 
@@ -480,7 +507,8 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
         CafRewritePattern,
         CafRefRewritePattern,
         ScfYieldRewritePattern,
-        ScfIfRewritePattern
+        ScfIfRewritePattern,
+        ErrorRewritePattern
     >(ctx, typeConverter);
     // clang-format on
 
@@ -558,7 +586,13 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
           /* SCF IfOp has no region operands... */
           return typeConverter.isLegal(ifOp->getResultTypes());
         });
-    /* TODO: print, scf.if, scf.yield */
+
+    target.addDynamicallyLegalOp<funcyd::funcyErrorOp>(
+        [&](funcyd::funcyErrorOp errorOp) {
+          return typeConverter.isLegal(errorOp->getResultTypes());
+        });
+
+    /* TODO: print */
 
     if (::mlir::failed(::mlir::applyPartialConversion(getOperation(), target,
                                                       std::move(patterns)))) {
