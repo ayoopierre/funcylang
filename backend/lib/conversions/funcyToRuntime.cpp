@@ -277,6 +277,9 @@ struct FuncyToRuntimePass : impl::FuncyToRuntimeBase<FuncyToRuntimePass> {
        remains on it. */
     target.markUnknownOpDynamicallyLegal(
         [&](::mlir::Operation *op) { return typeConverter.isLegal(op); });
+    /* Tensor ABI is converted later so allow for those ops to remain... */
+    target
+        .addLegalOp<funcyd::funcyTensorViewOp, funcyd::funcyTensorPublishOp>();
 
     target.addDynamicallyLegalOp<::mlir::func::FuncOp>(
         [&](::mlir::func::FuncOp op) {

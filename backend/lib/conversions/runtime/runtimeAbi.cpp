@@ -8,7 +8,7 @@ constexpr RuntimeFnInfo kRtFns[] = {
                    /*noAliasResult=*/true},
     /* Error   */ {"funcy_rt_error", true, false},
     /* PutChar */ {"funcy_rt_putchar", false, false},
-    /* AllocTensor */ {"funcyrt_alloc_tensor", false, true},
+    /* AllocTensor */ {"funcy_rt_alloc_tensor", false, true},
 };
 static_assert(std::size(kRtFns) == static_cast<unsigned>(RuntimeFn::Count));
 } // namespace
@@ -32,7 +32,7 @@ const RuntimeFnInfo &RuntimeAbi::info(RuntimeFn fn) {
   case RuntimeFn::PutChar:
     return ::mlir::LLVM::LLVMFunctionType::get(voidTy, {i8Ty});
   case RuntimeFn::AllocTensor:
-    return ::mlir::LLVM::LLVMFunctionType::get(voidTy, {i64Ty});
+    return ::mlir::LLVM::LLVMFunctionType::get(ptrTy, {i64Ty});
   case RuntimeFn::Count:
     break;
   }
