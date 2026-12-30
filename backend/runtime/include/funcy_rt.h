@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 
-#define FUNCY_RT_ABI_VERSION 1 /* ABI verision - bump on change */
+#define FUNCY_RT_ABI_VERSION 2 /* ABI verision - bump on change */
 
 #define FUNCYRT_EXIT_SUCCESS 0
 #define FUNCYRT_EXIT_ERR 1
@@ -20,6 +20,7 @@ typedef struct funcy_env *funcy_closure;
 #define FUNCY_CLOSURE_CODE(c) (*(void *const *)(c))
 
 void *funcy_rt_alloc(int64_t size);
+void *funcy_rt_alloc_tensor(int64_t size);
 
 /* This attribute is supported for GCC/clang */
 __attribute__((noreturn)) void funcy_rt_error(const char *msg);

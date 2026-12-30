@@ -5,7 +5,7 @@
 
 namespace funcy {
 
-enum class RuntimeFn : unsigned { Alloc, Error, PutChar, Count };
+enum class RuntimeFn : unsigned { Alloc, Error, PutChar, AllocTensor, Count };
 
 struct RuntimeFnInfo {
   ::llvm::StringLiteral name;

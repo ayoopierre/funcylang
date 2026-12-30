@@ -5,17 +5,30 @@
 #include <stdlib.h>
 
 #define FUNCYRT_MAX_ALIGN sizeof(max_align_t)
+#define FUNCYRT_TENSOR_ALIGN 64U
+
+#define ALLOC_ALIGNED(size, align)                                             \
+  aligned_alloc((align), ((size_t)size + (align) - 1) & ~((align) - 1));
 
 static int _argc;
 static char **_argv;
 
 void *funcy_rt_alloc(int64_t size) {
-  void *ptr =
-      aligned_alloc(FUNCYRT_MAX_ALIGN, ((size_t)size + FUNCYRT_MAX_ALIGN - 1) &
-                                           ~(FUNCYRT_MAX_ALIGN - 1));
+  void *ptr = ALLOC_ALIGNED(size, FUNCYRT_MAX_ALIGN);
 
   if (NULL == ptr) {
     fputs("funcyrt: out of memory", stderr);
+    exit(FUNCYRT_EXIT_OOM);
+  }
+
+  return ptr;
+}
+
+void *funcy_rt_alloc_tensor(int64_t size) {
+  void *ptr = ALLOC_ALIGNED(size, FUNCYRT_TENSOR_ALIGN);
+
+  if (NULL == ptr) {
+    fputs("funcyrt: out of memory (tensor)", stderr);
     exit(FUNCYRT_EXIT_OOM);
   }
 
