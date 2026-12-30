@@ -107,6 +107,9 @@ target_link_libraries(funcy_lowering PUBLIC
   MLIRUBDialect
   MLIRTransforms
   MLIRPass
+  MLIRBufferizationDialect
+  MLIRMemRefDialect
+  MLIRLLVMCommonConversion
 )
 
 # Main HIR to MLIR ecosystem importer. Parse HIR and implement
