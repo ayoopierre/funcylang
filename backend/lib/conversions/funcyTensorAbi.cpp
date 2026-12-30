@@ -240,6 +240,86 @@ private:
   }
 };
 
+struct PackRewritePattern : ::mlir::OpConversionPattern<funcyd::funcyPackOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyPackOp>::OpConversionPattern;
+
+public:
+  PackRewritePattern(::mlir::MLIRContext *ctx,
+                     const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<funcyd::funcyPackOp>(typeConverter, ctx) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyPackOp op, funcyd::funcyPackOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Here we essentially pack pointer and in subsequent body rewrites we
+     * unpack pointer to tensor. Since pack is completly opaque due to type
+     * checker doing heavy lifiting we just replace op. */
+    rewriter.replaceOpWithNewOp<funcyd::funcyPackOp>(
+        op, op.getTagAttr().getInt(), adaptor.getOperands());
+    return ::mlir::success();
+  }
+};
+
+struct MatchRewritePattern : ::mlir::OpConversionPattern<funcyd::funcyMatchOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyMatchOp>::OpConversionPattern;
+
+public:
+  MatchRewritePattern(::mlir::MLIRContext *ctx,
+                      const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<funcyd::funcyMatchOp>(typeConverter, ctx) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyMatchOp op,
+                  funcyd::funcyMatchOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* Essentially we need to iterate over each body of match expressions and
+     * change body operands. Using type converter materializations are already
+     * inserted at top of rewritten body. We change body signature as well as
+     * returned type. Separate pass rewrites block funcy.yield terminators. */
+    ::mlir::Type resultType = getTypeConverter()->convertType(op.getResult());
+    if (!resultType)
+      return ::mlir::failure();
+
+    funcyd::funcyMatchOp newMatchOp = funcyd::funcyMatchOp::create(
+        rewriter, op->getLoc(), resultType, adaptor.getScrutinee(),
+        op.getTagsAttr(), op.getAlts().size());
+
+    for (auto [oldAlt, newAlt] :
+         ::llvm::zip_equal(op.getAlts(), newMatchOp.getAlts())) {
+      /* Essentially copy region of old match op to corresponding region of new
+       * match op and apply converion of region operand types - this should
+       * insert materializations as well. */
+      rewriter.inlineRegionBefore(oldAlt, newAlt, newAlt.end());
+      if (::mlir::failed(
+              rewriter.convertRegionTypes(&newAlt, *getTypeConverter())))
+        return ::mlir::failure();
+    }
+
+    rewriter.replaceOp(op, newMatchOp.getResult());
+    return ::mlir::success();
+  }
+};
+
+struct YieldRewritePattern : ::mlir::OpConversionPattern<funcyd::funcyYieldOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyYieldOp>::OpConversionPattern;
+
+public:
+  YieldRewritePattern(::mlir::MLIRContext *ctx,
+                      const FuncyTensorAbiTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<funcyd::funcyYieldOp>(typeConverter, ctx) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyYieldOp op,
+                  funcyd::funcyYieldOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    rewriter.replaceOpWithNewOp<funcyd::funcyYieldOp>(op, adaptor.getValue());
+    return ::mlir::success();
+  }
+};
+
 struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
   using FuncyTensorAbiBase::FuncyTensorAbiBase;
 
@@ -273,7 +353,10 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
         RetOpRewritePattern,
         CallOpRewritePattern,
         ClosureCreateRewritePattern,
-        ClosureAppRewritePattern
+        ClosureAppRewritePattern,
+        PackRewritePattern,
+        MatchRewritePattern,
+        YieldRewritePattern
     >(ctx, typeConverter);
     // clang-format on
 
@@ -307,8 +390,30 @@ struct FuncyTensorAbiPass : impl::FuncyTensorAbiBase<FuncyTensorAbiPass> {
           return typeConverter.isLegal(closureApp.getOperation());
         });
 
-    /* TODO: funcy.pack, funcy.match, funcy.yield, funcy.closure_create,
-     * funcy.closure_app, funcy.caf, funcy.caf_ref, print, scf.if, scf.yield */
+    target.addDynamicallyLegalOp<funcyd::funcyPackOp>(
+        [&](funcyd::funcyPackOp packOp) {
+          /* We need to change if any arg is illegal (tensor/closure with
+           * tensors) */
+          return typeConverter.isLegal(packOp->getOperandTypes());
+        });
+
+    target.addDynamicallyLegalOp<funcyd::funcyMatchOp>(
+        [&](funcyd::funcyMatchOp matchOp) {
+          /* Rewrite if either result type is illegal or any region has a tensor
+           * dependant operands (closure taking tensor counts as well) */
+          return typeConverter.isLegal(matchOp.getOperation()) &&
+                 ::llvm::all_of(matchOp.getAlts(), [&](::mlir::Region &alt) {
+                   return typeConverter.isLegal(&alt);
+                 });
+        });
+
+    target.addDynamicallyLegalOp<funcyd::funcyYieldOp>(
+        [&](funcyd::funcyYieldOp yieldOp) {
+          return typeConverter.isLegal(yieldOp->getOperandTypes());
+        });
+
+    /* TODO: funcy.pack, funcy.match, funcy.yield,
+     * funcy.caf, funcy.caf_ref, print, scf.if, scf.yield */
 
     if (::mlir::failed(::mlir::applyPartialConversion(getOperation(), target,
                                                       std::move(patterns)))) {
