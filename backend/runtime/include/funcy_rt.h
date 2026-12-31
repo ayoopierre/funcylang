@@ -27,6 +27,8 @@ __attribute__((noreturn)) void funcy_rt_error(const char *msg);
 
 void funcy_rt_putchar(int8_t c);
 
+/* Stores the command line arguments. A C host needs this only if the funcy code
+ * reads them; the garbage collector starts by itself. */
 void funcy_rt_init(int argc, char **argv);
 int funcy_rt_shutdown(void);
 

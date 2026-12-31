@@ -5,7 +5,7 @@ The compiler has two parts:
 - **Frontend** (`frontend/`, Rust): parses and type-checks `.fl` files, and writes the program as HIR, a JSON format described in [`ir-design.md`](docs/technical/ir-design.md).
 - **Backend** (`backend/`, C++ and MLIR): translates HIR to our own MLIR dialect (`funcy`), and lowers it through the standard MLIR dialects to LLVM IR. A small C runtime (`backend/runtime/`) provides memory allocation, IO and errors.
 
-**Current state:** scalar programs compile from `.fl` to an executable. Tensors work only in the backend, starting from HIR. There is no garbage collector and no GPU support yet.
+**Current state:** scalar programs compile from `.fl` to an executable. Tensors work only in the backend, starting from HIR. Memory is managed by a garbage collector. There is no GPU support yet.
 
 ## Requirements
 Developed and tested on x86-64 Linux.

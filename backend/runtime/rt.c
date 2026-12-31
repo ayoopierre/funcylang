@@ -48,7 +48,7 @@ void *funcy_rt_alloc_tensor(int64_t size) {
   return ptr;
 }
 
-/* Symbol used by  */
+/* Symbol used to allocate tensors in straight-line tensor code */
 void *_mlir_memref_to_llvm_aligned_alloc(int64_t align, int64_t size) {
   void *ptr = ALLOC_ALIGNED_ATOMIC(size, align);
 
@@ -68,13 +68,17 @@ void funcy_rt_error(const char *msg) {
 
 void funcy_rt_putchar(int8_t c) { putchar((unsigned char)c); }
 
-__attribute__((constructor(FUNCYRT_DEFAULT_CONSTRUCTOR_PRIO))) void
-funcy_rt_init(int argc, char **argv) {
+/* Runs before main, so C hosts do not have to call anything. It must stay in
+   this file: the linker drops an object of a static library that nothing refers
+   to. */
+__attribute__((constructor(FUNCYRT_DEFAULT_CONSTRUCTOR_PRIO))) static void
+funcy_rt_start(void) {
+  GC_INIT();
+}
+
+void funcy_rt_init(int argc, char **argv) {
   _argc = argc;
   _argv = argv;
-
-  /* Initialize GC */
-  GC_INIT();
 }
 
 int funcy_rt_shutdown(void) {
