@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compile kernels.mlir, link it with host.c and the runtime, and run it.
-#   FUNCY_BUILD  build dir with bin/funcy-opt and lib/libfuncyrt.a (default: build/)
+#   FUNCY_BUILD  build dir with bin/funcy-opt and lib/libfuncyrt.a, lib/libgc.a (default: build/)
 #   LLVM_BIN     dir with mlir-translate and llc (default: from CMakeCache.txt)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -31,5 +31,5 @@ trap 'rm -rf "$tmp"' EXIT
   -o "$tmp/kernels.llvm.mlir"
 "$LLVM_BIN/mlir-translate" --mlir-to-llvmir "$tmp/kernels.llvm.mlir" -o "$tmp/kernels.ll"
 "$LLVM_BIN/llc" -O2 --relocation-model=pic -filetype=obj "$tmp/kernels.ll" -o "$tmp/kernels.o"
-"${CC:-cc}" -Wall -Wextra "$here/host.c" "$tmp/kernels.o" "$build/lib/libfuncyrt.a" -o "$tmp/test"
+"${CC:-cc}" -Wall -Wextra "$here/host.c" "$tmp/kernels.o" "$build/lib/libfuncyrt.a" "$build/lib/libgc.a" -o "$tmp/test"
 "$tmp/test"

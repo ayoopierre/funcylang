@@ -226,8 +226,9 @@ stop_here_if obj
 
 # ------------------------------------------------ Step 4: link with the runtime
 
-# The order matters: main calls into the program and the runtime, so it is first.
-libraries=("$FUNCY_BUILD/lib/libfuncyrt.a")
+# The order matters, each library comes before the ones it uses:
+# main -> runtime -> garbage collector.
+libraries=("$FUNCY_BUILD/lib/libfuncyrt.a" "$FUNCY_BUILD/lib/libgc.a")
 if [[ "$link_main" == yes ]]; then
   libraries=("$FUNCY_BUILD/lib/libfuncyrt_main.a" "${libraries[@]}")
 fi

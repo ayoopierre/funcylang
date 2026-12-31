@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.28)
 
 # Point MLIR_DIR at <llvm-build>/lib/cmake/mlir when configuring.
 find_package(MLIR REQUIRED CONFIG)

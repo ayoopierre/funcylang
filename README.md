@@ -13,9 +13,10 @@ Developed and tested on x86-64 Linux.
 | Tool | Version | Needed for |
 | :-- | :-- | :-- |
 | LLVM and MLIR | commit `da138053e78c5af7b83f49674b4e190e1803102d` (23.0.0git), built from source | backend |
-| CMake | 3.25 or newer | backend |
+| CMake | 3.28 or newer | backend |
 | Ninja | any recent | backend |
 | C and C++ compiler | C++17; tested with GCC 15.2 | backend, linking programs |
+| Git and internet access | any recent | first configuration of the backend, see below |
 | Python 3 | any recent | backend tests |
 | Rust and Cargo | recent stable; tested with 1.100.1 | frontend |
 
@@ -51,6 +52,8 @@ cargo build --manifest-path frontend/Cargo.toml
 cmake --preset dev -DMLIR_DIR=/absolute/path/to/llvm-project/build/lib/cmake/mlir
 cmake --build build
 ```
+The first `cmake` call downloads the [Boehm garbage collector](https://github.com/ivmai/bdwgc) (v8.2.12) into `build/_deps/`. It is built with the runtime, so it does not have to be installed.
+
 The `dev` preset is a debug build. `--preset release` builds an optimised compiler in `build-release/`.
 
 ## Compiling a program
