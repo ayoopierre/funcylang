@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <funcy/hir/hirTypes.h>
@@ -33,7 +34,7 @@ public:
   enum class Kind {
     Func, Caf, Blt, Loc, App, Let, If,
     Match, Pack, I32, I64, F32, F64, Char,
-    True, False, Unit, World, Error
+    Tensor, True, False, Unit, World, Error
   };
   // clang-format on
 
@@ -252,6 +253,33 @@ public:
 
 private:
   char _val;
+};
+
+/*
+  Tensor literal. Holds one value per element in row-major order: integers
+  for i1 (0 or 1), i8, i32 and i64, doubles for f32 and f64. Both kinds are
+  kept apart, because a double cannot represent every i64.
+*/
+class TensorExpr : public Expr {
+public:
+  using Ints = std::vector<std::int64_t>;
+  using Floats = std::vector<double>;
+  using Vals = std::variant<Ints, Floats>;
+
+  TensorExpr(Ptr<Type> type, Vals vals)
+      : Expr(Kind::Tensor, std::move(type)), _vals(std::move(vals)) {}
+
+  inline static bool classof(const Expr *e) {
+    return e->getKind() == Kind::Tensor;
+  }
+
+  inline const Tensor &getTensorType(void) const {
+    return static_cast<const Tensor &>(getType());
+  }
+  inline const Vals &getVals(void) const { return _vals; }
+
+private:
+  Vals _vals;
 };
 
 class TrueExpr : public Expr {

@@ -84,7 +84,6 @@ private:
      * ops uses with pointer from initial allocation. */
     (void)adaptor;
 
-    ::mlir::LLVM::ConstantOp i64Op;
     ::mlir::Value ptr, memref;
 
     ::mlir::Block *block = op->getBlock();
@@ -100,7 +99,7 @@ private:
           ::std::reduce(shape.begin(), shape.end(), 1L,
                         [](int64_t a, int64_t b) { return a * b; });
 
-      i64Op = ::mlir::LLVM::ConstantOp::create(
+      ::mlir::LLVM::ConstantOp i64Op = ::mlir::LLVM::ConstantOp::create(
           rewriter, (*rewriter.getInsertionPoint()).getLoc(),
           rewriter.getIntegerAttr(
               rewriter.getI64Type(),
@@ -109,15 +108,19 @@ private:
 
       rewriter.setInsertionPointAfter(i64Op);
 
-      ptr = ::mlir::LLVM::CallOp::create(
-                rewriter, (*rewriter.getInsertionPoint()).getLoc(),
-                ::mlir::LLVM::LLVMPointerType::get(rewriter.getContext()),
-                "funcy_rt_alloc_tensor", i64Op.getResult())
-                .getResult();
+      ::mlir::LLVM::CallOp callOp = ::mlir::LLVM::CallOp::create(
+          rewriter, (*rewriter.getInsertionPoint()).getLoc(),
+          ::mlir::LLVM::LLVMPointerType::get(rewriter.getContext()),
+          "funcy_rt_alloc_tensor", i64Op.getResult());
+      ptr = callOp.getResult();
+
+      rewriter.setInsertionPointAfter(callOp);
+
+      memref =
+          pointerToMemref(rewriter, (*rewriter.getInsertionPoint()).getLoc(),
+                          typeConverter, ptr, tensorType);
     }
 
-    memref =
-        pointerToMemref(rewriter, op->getLoc(), typeConverter, ptr, tensorType);
     ::mlir::bufferization::MaterializeInDestinationOp::create(
         rewriter, op->getLoc(), ::mlir::Type(), op.getTensor(), memref, true,
         true);

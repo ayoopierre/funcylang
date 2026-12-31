@@ -11,7 +11,7 @@ The frontend type checks the program before emitting it. Type annotations in the
 | "f32", "f64" | Floating point type | `f32`, `f64` | Type representing a scalar floating point value, eg. `{ "name": "f32" }` |
 | "unit" | Unit type | `!funcy.unit` | Type of the unit value, eg. `{ "name": "unit" }` |
 | "world" | World type | `!funcy.world` | Type of the world token, eg. `{ "name": "world" }` |
-| "tensor" | Tensor type | `tensor<...>` | Type representing a tensor. Holds its shape and the type of its elements (a scalar type object). A dimension of `-1` is dynamic (`?` in MLIR), eg. `{ "name": "tensor", "shape": [2, -1], "datatype": { "name": "f32" } }` |
+| "tensor" | Tensor type | `tensor<...>` | Type representing a tensor. Holds its shape and the type of its elements (a scalar type object: `i1`, `i8`, `i32`, `i64`, `f32` or `f64`). Every dimension is a non-negative constant, there are no dynamic shapes. A rank-0 tensor has the shape `[]` and holds one element. Elements are ordered row-major (the last index changes fastest), eg. `{ "name": "tensor", "shape": [2, 3], "datatype": { "name": "f32" } }` |
 | "function" | Function type | `FunctionType` / `!funcy.closure<...>` | Type of a callable. Builtins must be fully saturated, while builtins like `map` take a callable as an argument, so callables need a type. It gives a flat (non-curried) argument list and the return type, eg. `{ "name": "function", "args": [{...}, ...], "ret": {...} }` |
 | "pack" | Packed value type | `!funcy.pack` | Opaque type of every value built by a *pack* expression (a heap cell holding a tag and the packed fields). The IR declares no algebraic data types (see *Packed values*), eg. `{ "name": "pack" }` |
 | "any" | Any type | `!funcy.any` | Escape hatch only (see *The any type*) |
@@ -90,7 +90,7 @@ Expressions form the bodies of functions and CAFs and might be also nested insid
 	...
 }
 ```
-**Every expression carries a `"type"` field: the type of the value it evaluates to.** The only exceptions are literals (*i32*, *i64*, *f32*, *f64*, *char*, *true*, *false*, *unit*, *world*), which have a single possible type and so carry no `"type"` field, and *error*, whose `"type"` is optional. Each expression becomes one or more MLIR ops, and the type of the resulting value is read directly from this field. Some annotations are redundant (eg. a *loc* has the same type as its binding). They are kept on purpose so that the translation of a node never needs to look anything up.
+**Every expression carries a `"type"` field: the type of the value it evaluates to.** The only exceptions are literals (*i32*, *i64*, *f32*, *f64*, *char*, *true*, *false*, *unit*, *world*), which have a single possible type and so carry no `"type"` field, and *error*, whose `"type"` is optional. A *tensor* literal does carry a `"type"`, because its values alone do not determine the shape and the element type. Each expression becomes one or more MLIR ops, and the type of the resulting value is read directly from this field. Some annotations are redundant (eg. a *loc* has the same type as its binding). They are kept on purpose so that the translation of a node never needs to look anything up.
 
 Every expression (including literals) may also carry an optional `"src"` field: its position in the funcylang source, with `line` and `col` counted from 1. It becomes the MLIR location of the ops emitted for the expression and is used in diagnostics. Without it, the location is just the name of the HIR file.
 ```json
@@ -318,9 +318,31 @@ Ends the execution of the program (with a failure exit code) when evaluated.
 	"expr": "error"
 }
 ```
+## *tensor*
+Literal expression, returns a tensor whose elements are all constants.
+
+`vals` is a flat list with one value per element, in row-major order. It is not nested: the shape is given only by the type. The example is the matrix `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`. A rank-0 tensor (`"shape": []`) has exactly one value.
+
+The values depend on the element type:
+
+| element type | value |
+| ------------ | ----- |
+| `i1` | `true` or `false` |
+| `i8` | character code, an integer from 0 to 255 |
+| `i32`, `i64` | integer that fits the type |
+| `f32`, `f64` | number (`f32` is rounded to the nearest representable value) |
+
+**Typing:** `type` is the `tensor` type of the literal. The number of values must equal the product of the dimensions; the backend checks this. **Lowering:** `arith.constant dense<...>`.
+```json
+{
+	"expr": "tensor",
+	"type": { "name": "tensor", "shape": [2, 3], "datatype": { "name": "f32" } },
+	"vals": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+}
+```
 # Typing invariants
 The frontend guarantees the following. The backend does not check them again:
-- Every expression except literals and *error* has a `"type"`. Apart from untyped *error*, a fully typed program contains no `any`.
+- Every expression except scalar literals (including *unit* and *world*) and *error* has a `"type"`. Apart from untyped *error*, a fully typed program contains no `any`.
 - Function: `body.type == ret`. CAF: `body.type == type`.
 - *loc*: `type` is the type of its binding. *func* / *caf*: `type` is the signature / declared type of the referenced symbol.
 - *app*: as given in the *app* section. There is no oversaturation. *blt* and *pack* are always saturated.
@@ -451,4 +473,4 @@ Here `inc = add 1` is a function-typed CAF built by partial application, so it l
 ```
 More complete programs are in `backend/examples/hir`.
 # Future additions
-Expressions (and possibly DAG subexpressions) concerning tensors will be added later after discussions.
+A *tensor* literal holds only constants. An expression for a tensor with computed elements, eg. `[x, y + 1.0]`, may be added later. Operations on tensors are builtins, see [`builtins.md`](builtins.md).

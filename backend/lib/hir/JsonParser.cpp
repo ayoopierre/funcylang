@@ -1,7 +1,9 @@
 #include "funcy/hir/JsonParser.h"
 
 #include <llvm/ADT/StringSwitch.h>
+#include <llvm/Support/Casting.h>
 #include <llvm/Support/JSON.h>
+#include <llvm/Support/MathExtras.h>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -56,6 +58,39 @@ static Ptr<T> exprNode(const json::Value &v, json::Path p, Field<Fs>... names) {
   return node<T, Ty, Fs...>(v, p, "type", names...);
 }
 
+static bool isScalar(const Type &t) {
+  switch (t.getKind()) {
+  case Type::Kind::I1:
+  case Type::Kind::I8:
+  case Type::Kind::I32:
+  case Type::Kind::I64:
+  case Type::Kind::F32:
+  case Type::Kind::F64:
+    return true;
+  default:
+    return false;
+  }
+}
+
+/* Shapes are static, and elements are scalars */
+static Ptr<Tensor> parseTensorType(const json::Value &v, json::Path p) {
+  auto tensor =
+      node<Tensor, std::vector<std::int64_t>, Ty>(v, p, "shape", "datatype");
+  if (!tensor)
+    return nullptr;
+
+  for (std::size_t i = 0; i < tensor->getShape().size(); ++i)
+    if (tensor->getShape()[i] < 0) {
+      p.field("shape").index(i).report("expected a non-negative dimension");
+      return nullptr;
+    }
+  if (!isScalar(tensor->getFieldType())) {
+    p.field("datatype").report("expected a scalar element type");
+    return nullptr;
+  }
+  return tensor;
+}
+
 bool fromJSON(const json::Value &v, Ty &out, json::Path p) {
   const json::Object *o = v.getAsObject();
   if (!o) {
@@ -82,7 +117,7 @@ bool fromJSON(const json::Value &v, Ty &out, json::Path p) {
   else if (n == "f32")      out = node<F32Type>(v, p);
   else if (n == "f64")      out = node<F64Type>(v, p);
   else if (n == "function") out = node<FuncType, Tys, Ty>(v, p, "args", "ret");
-  else if (n == "tensor")   out = node<Tensor, std::vector<std::int64_t>, Ty>(v, p, "shape", "datatype");
+  else if (n == "tensor")   out = parseTensorType(v, p);
   else {
     p.field("name").report("unrecognised type name");
     return false;
@@ -143,6 +178,76 @@ static Ptr<CharExpr> parseChar(const json::Value &v, json::Path p) {
   return std::make_unique<CharExpr>(val[0]);
 }
 
+/* One integer element of a tensor literal, checked against its type */
+static bool parseIntElement(const json::Value &v, Type::Kind kind,
+                            std::int64_t &out, json::Path p) {
+  if (kind == Type::Kind::I1) {
+    std::optional<bool> val = v.getAsBoolean();
+    if (!val)
+      p.report("expected true or false");
+    out = val.value_or(false);
+    return val.has_value();
+  }
+
+  std::optional<std::int64_t> val = v.getAsInteger();
+  if (!val) {
+    p.report("expected an integer");
+    return false;
+  }
+  /* i8 is a character code, the other types are signed */
+  if ((kind == Type::Kind::I8 && !isUInt<8>(*val)) ||
+      (kind == Type::Kind::I32 && !isInt<32>(*val))) {
+    p.report("value does not fit the element type");
+    return false;
+  }
+  out = *val;
+  return true;
+}
+
+static Ptr<TensorExpr> parseTensor(const json::Value &v, json::Path p) {
+  json::ObjectMapper m(v, p);
+  Ty type;
+  if (!m || !m.map("type", type))
+    return nullptr;
+
+  const auto *tensor = dyn_cast<Tensor>(type.get());
+  if (!tensor) {
+    p.field("type").report("expected a tensor type");
+    return nullptr;
+  }
+
+  const json::Array *elements = v.getAsObject()->getArray("vals");
+  if (!elements) {
+    p.field("vals").report("expected an array of values");
+    return nullptr;
+  }
+
+  std::uint64_t count = 1;
+  for (std::int64_t dim : tensor->getShape())
+    count *= dim;
+  if (elements->size() != count) {
+    p.field("vals").report("number of values does not match the shape");
+    return nullptr;
+  }
+
+  const Type::Kind kind = tensor->getFieldType().getKind();
+  json::Path vals = p.field("vals");
+
+  if (kind == Type::Kind::F32 || kind == Type::Kind::F64) {
+    TensorExpr::Floats floats(count);
+    for (std::size_t i = 0; i < count; ++i)
+      if (!json::fromJSON((*elements)[i], floats[i], vals.index(i)))
+        return nullptr;
+    return std::make_unique<TensorExpr>(std::move(type), std::move(floats));
+  }
+
+  TensorExpr::Ints ints(count);
+  for (std::size_t i = 0; i < count; ++i)
+    if (!parseIntElement((*elements)[i], kind, ints[i], vals.index(i)))
+      return nullptr;
+  return std::make_unique<TensorExpr>(std::move(type), std::move(ints));
+}
+
 /* Error takes the type of its context, unless the frontend gives one */
 static Ptr<ErrorExpr> parseError(const json::Value &v, json::Path p) {
   json::ObjectMapper m(v, p);
@@ -184,6 +289,7 @@ bool fromJSON(const json::Value &v, E &out, json::Path p) {
   else if (k == "f32")   out = node<F32Expr, double>(v, p, "val");
   else if (k == "f64")   out = node<F64Expr, double>(v, p, "val");
   else if (k == "char")  out = parseChar(v, p);
+  else if (k == "tensor") out = parseTensor(v, p);
   else if (k == "true")  out = node<TrueExpr>(v, p);
   else if (k == "false") out = node<FalseExpr>(v, p);
   else if (k == "unit")  out = node<UnitExpr>(v, p);

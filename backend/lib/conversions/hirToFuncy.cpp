@@ -16,6 +16,7 @@
 #include <mlir/Dialect/Func/IR/FuncOps.h>
 #include <mlir/Dialect/SCF/IR/SCF.h>
 #include <mlir/IR/Builders.h>
+#include <mlir/IR/BuiltinAttributes.h>
 #include <mlir/IR/Diagnostics.h>
 
 namespace funcy {
@@ -715,6 +716,33 @@ HirImporter::visit_impl(const hir::CharExpr &charExpr) {
              builder.getIntegerAttr(builder.getI8Type(),
                                     ::llvm::APInt(8, static_cast<unsigned char>(
                                                          charExpr.getVal()))))
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
+HirImporter::visit_impl(const hir::TensorExpr &tensorExpr) {
+  /* Whole tensor becomes a single constant (dense attribute) */
+  auto type = ::llvm::cast<::mlir::RankedTensorType>(
+      fromHirType(tensorExpr.getType()));
+  ::mlir::Type elementType = type.getElementType();
+
+  ::llvm::SmallVector<::mlir::Attribute> elements;
+  if (const auto *floats =
+          ::std::get_if<hir::TensorExpr::Floats>(&tensorExpr.getVals())) {
+    for (double val : *floats)
+      elements.push_back(builder.getFloatAttr(elementType, val));
+  } else {
+    const unsigned width = elementType.getIntOrFloatBitWidth();
+    /* Parser has checked the range. Truncation only drops the sign bits */
+    for (::std::int64_t val :
+         ::std::get<hir::TensorExpr::Ints>(tensorExpr.getVals()))
+      elements.push_back(builder.getIntegerAttr(
+          elementType, ::llvm::APInt(64, val, /*isSigned=*/true).trunc(width)));
+  }
+
+  return ::mlir::arith::ConstantOp::create(
+             builder, loc(tensorExpr),
+             ::mlir::DenseElementsAttr::get(type, elements))
       .getResult();
 }
 

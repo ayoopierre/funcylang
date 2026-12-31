@@ -1,3 +1,4 @@
+#include <llvm/Support/Casting.h>
 #include <llvm/Support/JSON.h>
 #include <llvm/Support/raw_ostream.h>
 
@@ -187,6 +188,20 @@ void HirDumper::visit_impl(const F64Expr &e) {
 
 void HirDumper::visit_impl(const CharExpr &e) {
   expr(e, "char", [&] { J.attribute("val", std::string(1, e.getVal())); });
+}
+
+void HirDumper::visit_impl(const TensorExpr &e) {
+  const bool isBool = llvm::isa<I1Type>(e.getTensorType().getFieldType());
+  expr(e, "tensor", [&] {
+    J.attributeArray("vals", [&] {
+      if (const auto *floats = std::get_if<TensorExpr::Floats>(&e.getVals()))
+        for (double val : *floats)
+          J.value(val);
+      else
+        for (std::int64_t val : std::get<TensorExpr::Ints>(e.getVals()))
+          isBool ? J.value(val != 0) : J.value(val);
+    });
+  });
 }
 
 void HirDumper::visit_impl(const TrueExpr &e) { expr(e, "true"); }
