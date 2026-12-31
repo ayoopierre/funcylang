@@ -129,6 +129,8 @@ run_exec_group() {
   run_test exec/tensor-abi backend/examples/tensor-abi-lower/run/run.sh
   run_test exec/tensors-O0 run_with_c_host tensors -O0
   run_test exec/tensors-O2 run_with_c_host tensors -O2
+  run_test exec/gc-O0 run_with_c_host gc -O0
+  run_test exec/gc-O2 run_with_c_host gc -O2
 }
 
 # run_with_c_host NAME OPTION...
