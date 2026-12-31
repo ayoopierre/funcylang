@@ -61,6 +61,75 @@ private:
   const ::mlir::LLVMTypeConverter &typeConverter;
 };
 
+struct PublishRewritePattern
+    : ::mlir::OpConversionPattern<funcyd::funcyTensorPublishOp> {
+  using ::mlir::OpConversionPattern<
+      funcyd::funcyTensorPublishOp>::OpConversionPattern;
+
+public:
+  PublishRewritePattern(::mlir::MLIRContext *ctx,
+                        const ::mlir::LLVMTypeConverter &typeConverter)
+      : ::mlir::OpConversionPattern<funcyd::funcyTensorPublishOp>(ctx),
+        typeConverter(typeConverter) {}
+
+private:
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyTensorPublishOp op,
+                  funcyd::funcyTensorPublishOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    /* At start of ops block we insert constant op and abi call to allocate
+     * tensor. After that we create memref from resulting pointer size = number
+     * of elements x closest element in size (we want byte per i1). After that
+     * in ops position we materialize in allocated tensor. After that we replace
+     * ops uses with pointer from initial allocation. */
+    (void)adaptor;
+
+    ::mlir::LLVM::ConstantOp i64Op;
+    ::mlir::Value ptr, memref;
+
+    ::mlir::Block *block = op->getBlock();
+    ::mlir::RankedTensorType tensorType = op.getTensor().getType();
+    ::llvm::ArrayRef<int64_t> shape = tensorType.getShape();
+    ::mlir::Type elementType = tensorType.getElementType();
+
+    {
+      ::mlir::OpBuilder::InsertionGuard guard(rewriter);
+      rewriter.setInsertionPointToStart(block);
+
+      int64_t elementsNum =
+          ::std::reduce(shape.begin(), shape.end(), 1L,
+                        [](int64_t a, int64_t b) { return a * b; });
+
+      i64Op = ::mlir::LLVM::ConstantOp::create(
+          rewriter, (*rewriter.getInsertionPoint()).getLoc(),
+          rewriter.getIntegerAttr(
+              rewriter.getI64Type(),
+              mlir::DataLayout::closest(op).getTypeSize(elementType) *
+                  elementsNum));
+
+      rewriter.setInsertionPointAfter(i64Op);
+
+      ptr = ::mlir::LLVM::CallOp::create(
+                rewriter, (*rewriter.getInsertionPoint()).getLoc(),
+                ::mlir::LLVM::LLVMPointerType::get(rewriter.getContext()),
+                "funcy_rt_alloc_tensor", i64Op.getResult())
+                .getResult();
+    }
+
+    memref =
+        pointerToMemref(rewriter, op->getLoc(), typeConverter, ptr, tensorType);
+    ::mlir::bufferization::MaterializeInDestinationOp::create(
+        rewriter, op->getLoc(), ::mlir::Type(), op.getTensor(), memref, true,
+        true);
+
+    rewriter.replaceOp(op, ptr);
+
+    return ::mlir::success();
+  }
+
+  const ::mlir::LLVMTypeConverter &typeConverter;
+};
+
 struct FuncyTensorAbiLowerPass
     : impl::FuncyTensorAbiLowerBase<FuncyTensorAbiLowerPass> {
   using FuncyTensorAbiLowerBase::FuncyTensorAbiLowerBase;
@@ -74,14 +143,20 @@ struct FuncyTensorAbiLowerPass
 
     // clang-format off
     patterns.add<
-        ViewRewritePattern
+        ViewRewritePattern,
+        PublishRewritePattern
     >(ctx, typeConverter);
     // clang-format on
 
-    target.addIllegalOp<funcyd::funcyTensorViewOp>();
+    target.addLegalDialect<::mlir::LLVM::LLVMDialect,
+                           ::mlir::bufferization::BufferizationDialect>();
+    target.addLegalOp<::mlir::UnrealizedConversionCastOp>();
+
+    target.addIllegalOp<funcyd::funcyTensorViewOp,
+                        funcyd::funcyTensorPublishOp>();
 
     if (::mlir::failed(::mlir::applyPartialConversion(getOperation(), target,
-                                                   std::move(patterns)))) {
+                                                      std::move(patterns)))) {
       signalPassFailure();
     }
   }
