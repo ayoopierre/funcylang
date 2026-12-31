@@ -1,92 +1,35 @@
 #!/usr/bin/env bash
-# funcyc.sh - compile a HIR file to a native executable (doc 05 §3.1 pipeline).
+# Compiles a HIR file to a native executable. Run ./funcyc.sh --help for usage.
 #
-#   ./funcyc.sh prog.hir [-o out] [-O0|-O1|-O2|-O3] [--emit=mlir|llvm|obj|exe]
-#               [--export-all] [--no-main] [--run] [extra.c|extra.o ...]
+# The script reads top to bottom:
+#   PASSES              the MLIR passes, in order   <- edit this to change the pipeline
+#   Options             read the command line
+#   Tools               find the compiler binaries
+#   Step 1 .. Step 5    .hir -> MLIR -> LLVM IR -> object file -> executable -> run
 #
-#   -O<n>         LLVM optimisation level for opt and llc (default -O2);
-#                 -O0 skips opt
-#
-#   --emit=mlir   stop after the MLIR pipeline (LLVM dialect)  -> out.mlir
-#   --emit=llvm   stop after mlir-translate (+ opt)             -> out.ll
-#   --emit=obj    stop after llc                                -> out.o
-#   --emit=exe    link against the runtime (default)            -> out
-#   --export-all  keep every function external (C harnesses)
-#   --no-main     do not link libfuncyrt_main.a (a C file provides main)
-#   --run         run the executable afterwards; its exit code is returned
-#   --keep-steps=DIR  write the IR after every step into DIR
-#                 (00-funcy-import.mlir, 01-funcy-to-std.mlir, ..., NN-llc.s)
-#
-# Environment overrides:
-#   FUNCY_BUILD  build dir with bin/funcy-{import,opt} and lib/libfuncyrt*.a
-#                (default: <repo>/build)
-#   LLVM_BIN     dir with mlir-translate, opt and llc (default: derived from
-#                LLVM_DIR in $FUNCY_BUILD/CMakeCache.txt)
-#   CC           C compiler/linker driver (default: cc)
+# Every step writes one numbered file, and the next step reads it.
+
+# Stop at the first command that fails, and treat unset variables as errors.
 set -euo pipefail
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
-die() { echo "funcyc: $*" >&2; exit 1; }
+# ------------------------------------------------------------------- PASSES
+# funcy-rt-finalize is written without its option here; --export-all adds it.
 
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FUNCY_BUILD="${FUNCY_BUILD:-$repo/build}"
-CC="${CC:-cc}"
+PASSES=(
+  # funcy dialect -> standard dialects + runtime calls
+  --funcy-to-std              # builtins -> arith / linalg / tensor
+  --funcy-tensor-abi          # tensors become pointers at function, closure, pack... boundaries
+  --funcy-rt-prepare          # declare the runtime functions
+  --funcy-to-rt               # packs, closures, IO, error -> llvm ops + runtime calls
+  --funcy-tensor-abi-lower    # tensor_view / tensor_publish -> memory operations
+  --funcy-rt-finalize         # clean up; no funcy op may be left after this
 
-if [[ -z "${LLVM_BIN:-}" ]]; then
-  llvm_dir="$(sed -n 's/^LLVM_DIR:[A-Z]*=//p' "$FUNCY_BUILD/CMakeCache.txt" 2>/dev/null || true)"
-  [[ -n "$llvm_dir" ]] || die "cannot find LLVM_DIR in $FUNCY_BUILD/CMakeCache.txt; set LLVM_BIN"
-  LLVM_BIN="$(cd "$llvm_dir/../../.." && pwd)/bin" # <llvm-build>/lib/cmake/llvm -> <llvm-build>/bin
-fi
-
-input="" out="" olevel=2 emit="exe" steps="" export_all=0 no_main=0 run=0
-extra=()
-while (($#)); do
-  case "$1" in
-    -h|--help) usage ;;
-    -o) [[ $# -ge 2 ]] || die "-o needs an argument"; out="$2"; shift ;;
-    -O[0-3]) olevel="${1#-O}" ;;
-    --emit=*) emit="${1#--emit=}" ;;
-    --export-all) export_all=1 ;;
-    --no-main) no_main=1 ;;
-    --run) run=1 ;;
-    --keep-steps=*) steps="${1#--keep-steps=}" ;;
-    -*) die "unknown option '$1'" ;;
-    *.hir) [[ -z "$input" ]] || die "only one .hir input is supported"; input="$1" ;;
-    *) extra+=("$1") ;;
-  esac
-  shift
-done
-
-[[ -n "$input" ]] || usage 1
-[[ -f "$input" ]] || die "no such file: $input"
-case "$emit" in mlir|llvm|obj|exe) ;; *) die "bad --emit=$emit" ;; esac
-((run == 0)) || [[ "$emit" == exe ]] || die "--run needs --emit=exe"
-
-base="$(basename "$input" .hir)"
-if [[ -z "$out" ]]; then
-  case "$emit" in
-    mlir) out="$base.mlir" ;; llvm) out="$base.ll" ;; obj) out="$base.o" ;; exe) out="$base" ;;
-  esac
-fi
-
-for tool in "$FUNCY_BUILD/bin/funcy-import" "$FUNCY_BUILD/bin/funcy-opt" \
-            "$LLVM_BIN/mlir-translate" "$LLVM_BIN/opt" "$LLVM_BIN/llc"; do
-  [[ -x "$tool" ]] || die "missing tool: $tool (build first: cmake --build build)"
-done
-
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-
-finalize="--funcy-rt-finalize"
-((export_all == 0)) || finalize="--funcy-rt-finalize=export-all=1"
-
-passes=(
-  --funcy-to-std
-  --funcy-rt-prepare
-  --funcy-to-rt
-  "$finalize"
+  # tensors -> memory buffers
   --convert-elementwise-to-linalg
+  --eliminate-empty-tensors   # write results straight into their final buffer
   --one-shot-bufferize="bufferize-function-boundaries function-boundary-type-conversion=identity-layout-map"
+
+  # loops -> basic blocks -> LLVM dialect
   --convert-linalg-to-loops
   --convert-scf-to-cf
   --expand-strided-metadata
@@ -95,58 +38,212 @@ passes=(
   --reconcile-unrealized-casts
 )
 
-# keep_step <file> <name>: copy <file> to $steps/NN-<name>.<ext> (only with --keep-steps)
-nstep=0
-keep_step() {
-  [[ -n "$steps" ]] || return 0
-  printf -v n '%02d' "$nstep"; nstep=$((nstep + 1))
-  cp "$1" "$steps/$n-$2.${1##*.}"
+# ------------------------------------------------------------------ Helpers
+
+usage() {
+  cat <<'END'
+funcyc.sh - compile a HIR file to a native executable
+
+  ./funcyc.sh prog.hir [options] [extra.c|extra.o ...]
+
+  -o FILE           output file (default: the input's name, in the current directory)
+  -O0 .. -O3        LLVM optimisation level (default: -O2)
+  --emit=KIND       where to stop:
+                      mlir   after the MLIR passes (LLVM dialect)
+                      llvm   after LLVM IR is generated and optimised
+                      obj    after the object file
+                      exe    after linking with the runtime (default)
+  --run             run the executable afterwards and return its exit code
+  --export-all      keep every function visible, so that C code can call it
+  --no-main         do not link the runtime's main (a C file provides it)
+  --keep-steps=DIR  keep the output of every step in DIR
+                      (00-funcy-import.mlir, 01-funcy-to-std.mlir, ...)
+
+Environment variables:
+  FUNCY_BUILD  build directory (default: build/ next to this script)
+  LLVM_BIN     directory with mlir-translate, opt and llc
+                 (default: the LLVM that FUNCY_BUILD was configured with)
+  CC           C compiler used for linking (default: cc)
+END
 }
-[[ -z "$steps" ]] || mkdir -p "$steps"
 
-# 1. HIR -> funcy -> std + runtime -> LLVM dialect
-"$FUNCY_BUILD/bin/funcy-import" "$input" > "$tmp/$base.funcy.mlir"
-keep_step "$tmp/$base.funcy.mlir" funcy-import
-if [[ -z "$steps" ]]; then
-  "$FUNCY_BUILD/bin/funcy-opt" "$tmp/$base.funcy.mlir" "${passes[@]}" -o "$tmp/$base.llvm.mlir"
-else # one pass at a time, so that every intermediate module is kept
-  cp "$tmp/$base.funcy.mlir" "$tmp/cur.mlir"
-  for pass in "${passes[@]}"; do
-    "$FUNCY_BUILD/bin/funcy-opt" "$tmp/cur.mlir" "$pass" -o "$tmp/next.mlir"
-    mv "$tmp/next.mlir" "$tmp/cur.mlir"
-    name="${pass#--}"; keep_step "$tmp/cur.mlir" "${name%%=*}"
-  done
-  mv "$tmp/cur.mlir" "$tmp/$base.llvm.mlir"
+# die MESSAGE: print an error and stop.
+die() {
+  echo "funcyc: $*" >&2
+  exit 1
+}
+
+# run_step NAME EXTENSION COMMAND...
+# Runs COMMAND on the current file. The result, NN-NAME.EXTENSION, becomes the
+# current file for the next step.
+run_step() {
+  local name="$1" extension="$2"
+  shift 2 # what is left in "$@" is the command
+  local output
+  output="$steps_dir/$(printf '%02d' "$step_number")-$name.$extension"
+
+  "$@" "$current" -o "$output" || die "step '$name' failed"
+
+  current="$output"
+  step_number=$((step_number + 1))
+}
+
+# stop_here_if KIND: with --emit=KIND, save the current file as the output and stop.
+stop_here_if() {
+  if [[ "$emit" == "$1" ]]; then
+    cp "$current" "$out"
+    exit 0
+  fi
+}
+
+# ------------------------------------------------------------------ Options
+
+input=""
+out=""
+opt_level=2
+emit=exe
+keep_steps_dir=""
+export_all=no
+link_main=yes
+run=no
+extra_files=() # C sources and objects to link in
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h | --help)    usage; exit 0 ;;
+    -o)             [[ $# -ge 2 ]] || die "-o needs an argument"
+                    out="$2"; shift ;;
+    -O[0-3])        opt_level="${1#-O}" ;;          # the text after "-O"
+    --emit=*)       emit="${1#--emit=}" ;;
+    --keep-steps=*) keep_steps_dir="${1#--keep-steps=}" ;;
+    --export-all)   export_all=yes ;;
+    --no-main)      link_main=no ;;
+    --run)          run=yes ;;
+    -*)             die "unknown option '$1'" ;;
+    *.hir)          [[ -z "$input" ]] || die "only one .hir input is supported"
+                    input="$1" ;;
+    *)              extra_files+=("$1") ;;
+  esac
+  shift
+done
+
+if [[ -z "$input" ]]; then
+  usage
+  exit 1
 fi
-[[ "$emit" != mlir ]] || { cp "$tmp/$base.llvm.mlir" "$out"; exit 0; }
-
-# 2. LLVM dialect -> LLVM IR (-> optimised LLVM IR)
-"$LLVM_BIN/mlir-translate" --mlir-to-llvmir "$tmp/$base.llvm.mlir" -o "$tmp/$base.ll"
-keep_step "$tmp/$base.ll" mlir-translate
-if ((olevel > 0)); then
-  "$LLVM_BIN/opt" -O"$olevel" -S "$tmp/$base.ll" -o "$tmp/$base.opt.ll"
-  mv "$tmp/$base.opt.ll" "$tmp/$base.ll"
-  keep_step "$tmp/$base.ll" "opt-O$olevel"
+[[ -f "$input" ]] || die "no such file: $input"
+if [[ "$run" == yes && "$emit" != exe ]]; then
+  die "--run needs --emit=exe"
 fi
-[[ "$emit" != llvm ]] || { cp "$tmp/$base.ll" "$out"; exit 0; }
 
-# 3. LLVM IR -> object
-"$LLVM_BIN/llc" -O"$olevel" -filetype=obj -relocation-model=pic "$tmp/$base.ll" -o "$tmp/$base.o"
-if [[ -n "$steps" ]]; then
-  "$LLVM_BIN/llc" -O"$olevel" -filetype=asm -relocation-model=pic "$tmp/$base.ll" -o "$tmp/$base.s"
-  keep_step "$tmp/$base.s" "llc-O$olevel"
+# The default output name depends on where we stop.
+base="$(basename "$input" .hir)"
+case "$emit" in
+  mlir) default_out="$base.mlir" ;;
+  llvm) default_out="$base.ll" ;;
+  obj)  default_out="$base.o" ;;
+  exe)  default_out="$base" ;;
+  *)    die "bad --emit=$emit" ;;
+esac
+out="${out:-$default_out}"
+
+# -------------------------------------------------------------------- Tools
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" # the directory of this script
+FUNCY_BUILD="${FUNCY_BUILD:-$repo/build}"
+CC="${CC:-cc}"
+
+# CMake remembers which LLVM we were built with, as <llvm>/lib/cmake/llvm.
+if [[ -z "${LLVM_BIN:-}" ]]; then
+  cache="$FUNCY_BUILD/CMakeCache.txt"
+  llvm_dir="$(sed -n 's/^LLVM_DIR:[A-Z]*=//p' "$cache" 2>/dev/null || true)"
+  [[ -n "$llvm_dir" ]] || die "cannot find LLVM_DIR in $cache; set LLVM_BIN"
+  LLVM_BIN="$(cd "$llvm_dir/../../.." && pwd)/bin"
 fi
-[[ "$emit" != obj ]] || { cp "$tmp/$base.o" "$out"; exit 0; }
 
-# 4. link against the runtime (main first: it references _lang_start and the runtime)
-libs=()
-((no_main == 1)) || libs+=("$FUNCY_BUILD/lib/libfuncyrt_main.a")
-libs+=("$FUNCY_BUILD/lib/libfuncyrt.a")
-for lib in "${libs[@]}"; do [[ -f "$lib" ]] || die "missing runtime library: $lib"; done
-"$CC" "$tmp/$base.o" "${extra[@]}" "${libs[@]}" \
+funcy_import="$FUNCY_BUILD/bin/funcy-import"
+funcy_opt="$FUNCY_BUILD/bin/funcy-opt"
+mlir_translate="$LLVM_BIN/mlir-translate"
+llvm_opt="$LLVM_BIN/opt"
+llc="$LLVM_BIN/llc"
+
+for tool in "$funcy_import" "$funcy_opt" "$mlir_translate" "$llvm_opt" "$llc"; do
+  [[ -x "$tool" ]] || die "missing tool: $tool (build first: cmake --build build)"
+done
+
+# Temporary files go here; the directory is deleted when the script ends.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+steps_dir="${keep_steps_dir:-$tmp}"
+mkdir -p "$steps_dir"
+step_number=0
+current="$input"
+
+# ------------------------------------------------ Step 1: HIR -> LLVM dialect
+
+# funcy-import can only print its result, so wrap it to accept "-o FILE" like the
+# other tools: run_step calls it as  import_hir INPUT -o OUTPUT.
+import_hir() {
+  "$funcy_import" "$1" >"$3"
+}
+
+run_step funcy-import mlir import_hir
+
+for pass in "${PASSES[@]}"; do
+  name="${pass#--}"   # remove the leading "--"
+  name="${name%%=*}"  # remove the pass options, if any
+  if [[ "$name" == funcy-rt-finalize && "$export_all" == yes ]]; then
+    pass="--funcy-rt-finalize=export-all=1"
+  fi
+  run_step "$name" mlir "$funcy_opt" "$pass"
+done
+
+stop_here_if mlir
+
+# ------------------------------------------------ Step 2: LLVM dialect -> LLVM IR
+
+run_step mlir-translate ll "$mlir_translate" --mlir-to-llvmir
+if [[ "$opt_level" != 0 ]]; then
+  run_step "opt-O$opt_level" ll "$llvm_opt" "-O$opt_level" -S
+fi
+
+stop_here_if llvm
+
+# ------------------------------------------------ Step 3: LLVM IR -> object file
+
+llc_flags=("-O$opt_level" -relocation-model=pic)
+object="$tmp/$base.o"
+"$llc" "${llc_flags[@]}" -filetype=obj "$current" -o "$object"
+
+# The assembly is only for reading, so make it only when the steps are kept.
+if [[ -n "$keep_steps_dir" ]]; then
+  run_step "llc-O$opt_level" s "$llc" "${llc_flags[@]}" -filetype=asm
+fi
+
+current="$object"
+stop_here_if obj
+
+# ------------------------------------------------ Step 4: link with the runtime
+
+# The order matters: main calls into the program and the runtime, so it is first.
+libraries=("$FUNCY_BUILD/lib/libfuncyrt.a")
+if [[ "$link_main" == yes ]]; then
+  libraries=("$FUNCY_BUILD/lib/libfuncyrt_main.a" "${libraries[@]}")
+fi
+for library in "${libraries[@]}"; do
+  [[ -f "$library" ]] || die "missing runtime library: $library"
+done
+
+"$CC" "$object" "${extra_files[@]}" "${libraries[@]}" \
   -I"$repo/backend/runtime/include" -o "$out"
 
-if ((run == 1)); then
-  case "$out" in */*) exe="$out" ;; *) exe="./$out" ;; esac
-  exec "$exe"
+# ------------------------------------------------ Step 5: run
+
+if [[ "$run" == yes ]]; then
+  # A bare name would be looked up in PATH, so run it as ./name.
+  if [[ "$out" != */* ]]; then
+    out="./$out"
+  fi
+  "$out" # the script returns the program's exit code
 fi
