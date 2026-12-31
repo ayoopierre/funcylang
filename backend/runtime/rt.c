@@ -4,11 +4,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <gc.h>
+
+#define FUNCYRT_DEFAULT_CONSTRUCTOR_PRIO 101
 #define FUNCYRT_MAX_ALIGN sizeof(max_align_t)
 #define FUNCYRT_TENSOR_ALIGN 64U
 
-#define ALLOC_ALIGNED(size, align)                                             \
-  aligned_alloc((align), ((size_t)size + (align) - 1) & ~((align) - 1));
+#include <stdint.h>
+#include <stdlib.h>
+
+#define ALLOC_ALIGNED(size, alignment)                                         \
+  ((void *)(((uintptr_t)GC_malloc((size) + (alignment) - 1) +                  \
+             ((alignment) - 1)) &                                              \
+            ~((uintptr_t)(alignment) - 1)))
+
+#define ALLOC_ALIGNED_ATOMIC(size, alignment)                                  \
+  ((void *)(((uintptr_t)GC_malloc_atomic((size) + (alignment) - 1) +           \
+             ((alignment) - 1)) &                                              \
+            ~((uintptr_t)(alignment) - 1)))
 
 static int _argc;
 static char **_argv;
@@ -25,7 +38,19 @@ void *funcy_rt_alloc(int64_t size) {
 }
 
 void *funcy_rt_alloc_tensor(int64_t size) {
-  void *ptr = ALLOC_ALIGNED(size, FUNCYRT_TENSOR_ALIGN);
+  void *ptr = ALLOC_ALIGNED_ATOMIC(size, FUNCYRT_TENSOR_ALIGN);
+
+  if (NULL == ptr) {
+    fputs("funcyrt: out of memory (tensor)", stderr);
+    exit(FUNCYRT_EXIT_OOM);
+  }
+
+  return ptr;
+}
+
+/* Symbol used by  */
+void *_mlir_memref_to_llvm_aligned_alloc(int64_t align, int64_t size) {
+  void *ptr = ALLOC_ALIGNED_ATOMIC(size, align);
 
   if (NULL == ptr) {
     fputs("funcyrt: out of memory (tensor)", stderr);
@@ -43,9 +68,13 @@ void funcy_rt_error(const char *msg) {
 
 void funcy_rt_putchar(int8_t c) { putchar((unsigned char)c); }
 
-void funcy_rt_init(int argc, char **argv) {
+__attribute__((constructor(FUNCYRT_DEFAULT_CONSTRUCTOR_PRIO))) void
+funcy_rt_init(int argc, char **argv) {
   _argc = argc;
   _argv = argv;
+
+  /* Initialize GC */
+  GC_INIT();
 }
 
 int funcy_rt_shutdown(void) {

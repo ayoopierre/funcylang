@@ -34,6 +34,7 @@ PASSES=(
   --convert-scf-to-cf
   --expand-strided-metadata
   --lower-affine
+  --finalize-memref-to-llvm="use-generic-functions=1 use-aligned-alloc=1"
   --convert-to-llvm
   --reconcile-unrealized-casts
 )
