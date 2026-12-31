@@ -32,7 +32,6 @@ pub enum Expr {
     Char(char),
     App(Box<Expr>, Box<Expr>),
     Let(Pat, Box<Expr>, Box<Expr>),
-    Letrec(Ident, Box<Expr>, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     Match(Box<Expr>, Vec<(Pat, Expr)>),
     Lam(Vec<Pat>, Box<Expr>),
@@ -174,10 +173,6 @@ impl Expr {
                 arg.deinfix(fixs)?;
             }
             Expr::Let(_, bind, body) => {
-                bind.deinfix(fixs)?;
-                body.deinfix(fixs)?;
-            }
-            Expr::Letrec(_, bind, body) => {
                 bind.deinfix(fixs)?;
                 body.deinfix(fixs)?;
             }

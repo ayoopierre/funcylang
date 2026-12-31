@@ -51,13 +51,13 @@ struct Inst {
     methods: Vec<Func>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct Type {
     base: BaseType,
     args: Vec<Type>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 enum BaseType {
     Var(TypeVar),
     Decl(String),
@@ -95,7 +95,6 @@ enum Expr {
 
     App(Box<TExpr>, Box<TExpr>),
     Let(Pat, Box<TExpr>, Box<TExpr>),
-    Letrec(LclVar, Box<TExpr>, Box<TExpr>),
     Match(Box<TExpr>, Vec<(Pat, TExpr)>),
     If(Box<TExpr>, Box<TExpr>, Box<TExpr>),
     Lam(Vec<LclVar>, Box<TExpr>),
@@ -141,7 +140,7 @@ struct Context {
     instmap: Vec<(String, Type, Inst)>,
 
     functypes: VecMap<String, Option<PolyType>>,
-    funcs: Vec<(String, Func)>,
+    funcs: VecMap<String, Func>,
 
     varmap: HashMap<String, (TypeVar, Kind, bool)>,
     lclstack: Vec<(String, LclVar)>,
@@ -160,7 +159,7 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<hir:
         classes: VecMap::new(),
         instmap: Vec::new(),
         functypes: VecMap::new(),
-        funcs: Vec::new(),
+        funcs: VecMap::new(),
         varmap: HashMap::new(),
         lclstack: Vec::new(),
         lclmap: HashMap::new(),
@@ -169,7 +168,7 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<hir:
         currlcl: 0,
     };
 
-    //ctx.load_cons();
+    ctx.load_cons();
     ctx.load_typeconstrs(prog)?;
     ctx.load_classes(prog)?;
     ctx.load_insts(prog)?;
@@ -197,8 +196,9 @@ pub fn typecheck(prog: &ast::Program, pkinds: bool, ptypes: bool) -> Result<hir:
         }
     }
 
-    let prog = ctx.emit_program();
 
+    let newfuncs = ctx.template()?;
+    let prog = ctx.emit_program(newfuncs);
     Ok(prog)
 }
 
@@ -245,7 +245,7 @@ impl Context {
                 },
             };
         self.functypes.insert(":".into(), Some(PolyType { typ: constyp, quants: vec![] }));
-        self.funcs.push((":".into(), consfun));
+        self.funcs.insert(":".into(), consfun);
         self.currlcl = 1;
     }
 
@@ -340,7 +340,7 @@ impl Context {
                             };
                         }
                         body.typ = Some(tdata.clone());
-                        self.funcs.push((ctr.name.clone(), Func { args, body }));
+                        self.funcs.insert(ctr.name.clone(), Func { args, body });
                         self.ctrsmap.insert(ctr.name.clone(), (tdata.clone(), tfields, i, refut));
                     }
                 }
@@ -766,7 +766,7 @@ impl Context {
             }
 
             let func = Func { args, body };
-            self.funcs.push((name, func));
+            self.funcs.insert(name, func);
             self.lclmap.clear();
         }
         Ok(())
@@ -816,13 +816,6 @@ impl Context {
                 let body = self.load_expr(body)?.into();
                 self.lclstack_pop(num);
                 Ok(Expr::Let(pat, bind, body))
-            }
-            ast::Expr::Letrec(ident, bind, body) => {
-                let var = self.lclstack_push(ident);
-                let bind = self.load_expr(bind)?.into();
-                let body = self.load_expr(body)?.into();
-                self.lclstack_pop(1);
-                Ok(Expr::Letrec(var, bind, body))
             }
             ast::Expr::Match(scrut, alts) => {
                 let scrut = self.load_expr(scrut)?.into();
@@ -1098,14 +1091,6 @@ impl Context {
                 let tbody = self.infer_type(body, constraints, quants, curr)?;
                 Ok(tbody)
             }
-            Expr::Letrec(lcl, bind, body) => {
-                let tlcl = self.next_type();
-                self.lclmap_add(*lcl, tlcl.clone());
-                let tbind = self.infer_type(bind, constraints, quants, curr)?;
-                constraints.push_back((tlcl, tbind));
-                let tbody = self.infer_type(body, constraints, quants, curr)?;
-                Ok(tbody)
-            }
             Expr::Match(scrut, alts) => {
                 let tscrut = self.infer_type(scrut, constraints, quants, curr)?;
                 let mut talts = Vec::new();
@@ -1286,7 +1271,14 @@ impl Context {
         }
     }
 
-    fn emit_program(&self) -> hir::Program {
+    fn template(&mut self) -> Result<VecMap<String, (Func, Type)>, CompileError> {
+        let templater = Templater::new(&self.funcs, &self.functypes)?;
+        let newfuncs = templater.template();
+
+        Ok(newfuncs)
+    }
+
+    fn emit_program(&self, newfuncs: VecMap<String, (Func, Type)>) -> hir::Program {
         let mut funcs = Vec::new();
         let mut cafs = Vec::new();
 
@@ -1310,25 +1302,10 @@ impl Context {
         };
         funcs.push(lang_start);
 
-        let mut renamemap = HashMap::new();
-        let mut i = 0u64;
-        for (name, _) in self.funcs.iter() {
-            if !name.chars().next().unwrap().is_ascii_alphabetic() {
-                renamemap.insert(name.clone(), format!("_func_{}", i));
-                i += 1;
-            }
-        }
-
-        for (name, func) in self.funcs.iter() {
-            // TODO template functions
-            let body = self.emit_expr(&func.body, &renamemap);
-            let ptyp = self.functypes.get(name).unwrap().as_ref().unwrap();
-            let typ = self.emit_type(&ptyp.typ, func.args.len());
-            let name = if let Some(newname) = renamemap.get(name) {
-                newname.clone()
-            } else {
-                name.clone()
-            };
+        for (name, (func, typ)) in newfuncs.iter() {
+            let body = self.emit_expr(&func.body, &newfuncs);
+            let typ = self.emit_type(typ, func.args.len());
+            let name = name.clone();
 
             if func.args.len() == 0 {
                 let caf = hir::Caf { name, typ, body };
@@ -1356,18 +1333,12 @@ impl Context {
         hir::Program { funcs, cafs }
     }
 
-    fn emit_expr(&self, texpr: &TExpr, renamemap: &HashMap<String, String>) -> hir::TExpr {
+    fn emit_expr(&self, texpr: &TExpr, newfuncs: &VecMap<String, (Func, Type)>) -> hir::TExpr {
         let typ = self.emit_type(texpr.typ.as_ref().unwrap(), 0);
         let expr = match &texpr.expr {
             Expr::Fun(name) => {
-                let (_, func) = self.funcs.iter().find(|(fname, _)| {
-                    fname == name
-                }).unwrap();
-                let name = if let Some(newname) = renamemap.get(name) {
-                    newname.clone()
-                } else {
-                    name.clone()
-                };
+                let (func, _) = newfuncs.get(name).unwrap();
+                let name = name.clone();
                 if func.args.len() == 0 {
                     hir::Expr::Caf(name)
                 } else {
@@ -1377,15 +1348,15 @@ impl Context {
             Expr::App(fun, arg) => {
                 // TODO split based on arity
                 let mut fun = &*fun;
-                let arg = self.emit_expr(arg, renamemap);
+                let arg = self.emit_expr(arg, newfuncs);
                 let mut args = vec![arg];
                 while let Expr::App(inner, arg) = &fun.expr {
-                    let arg = self.emit_expr(arg, renamemap);
+                    let arg = self.emit_expr(arg, newfuncs);
                     args.push(arg);
                     fun = inner;
                 }
                 args.reverse();
-                let fun = self.emit_expr(fun, renamemap).into();
+                let fun = self.emit_expr(fun, newfuncs).into();
                 hir::Expr::App(fun, args)
             }
             Expr::Let(pat, expr, body) => {
@@ -1396,34 +1367,34 @@ impl Context {
                         typ,
                         usage: hir::Usage::Lazy,
                     };
-                    let expr = self.emit_expr(expr, renamemap).into();
-                    let body = self.emit_expr(body, renamemap).into();
+                    let expr = self.emit_expr(expr, newfuncs).into();
+                    let body = self.emit_expr(body, newfuncs).into();
                     hir::Expr::Let(bind, expr, body)
                 } else {
                     unreachable!()
                 }
             }
             Expr::Match(scrut, alts) => {
-                let scrut = self.emit_expr(scrut, renamemap).into();
+                let scrut = self.emit_expr(scrut, newfuncs).into();
                 let mut newalts = Vec::new();
                 for (pat, expr) in alts.iter() {
                     let (tag, binds) = self.emit_alt(pat);
-                    let expr = self.emit_expr(expr, renamemap);
+                    let expr = self.emit_expr(expr, newfuncs);
                     newalts.push((tag, binds, expr));
                 }
                 hir::Expr::Match(scrut, newalts)
             }
             Expr::If(cond, then, els) => {
-                let cond = self.emit_expr(cond, renamemap).into();
-                let then = self.emit_expr(then, renamemap).into();
-                let els = self.emit_expr(els, renamemap).into();
+                let cond = self.emit_expr(cond, newfuncs).into();
+                let then = self.emit_expr(then, newfuncs).into();
+                let els = self.emit_expr(els, newfuncs).into();
                 hir::Expr::If(cond, then, els)
             }
             Expr::Tpl(fields) => {
                 let mut args = Vec::new();
                 let mut targs = Vec::new();
                 for field in fields.iter() {
-                    let arg = self.emit_expr(field, renamemap);
+                    let arg = self.emit_expr(field, newfuncs);
                     targs.push(arg.typ.clone());
                     args.push(arg);
                 }
@@ -1445,7 +1416,6 @@ impl Context {
             Expr::Unit => hir::Expr::Unit,
             Expr::World => hir::Expr::World,
             Expr::Error => hir::Expr::Error,
-            Expr::Letrec(..) => todo!(),
             Expr::Lam(..) => todo!(),
         };
         hir::TExpr { typ, expr }
@@ -1529,11 +1499,8 @@ impl Context {
                 BaseType::Decl(_) => hir::Type::Pack,
                 BaseType::Tuple(_) => hir::Type::Pack,
                 BaseType::List => hir::Type::Pack,
-                BaseType::File => todo!(),
-                BaseType::Var(_) => {
-                    // TODO will get templated
-                    hir::Type::Any
-                }
+                BaseType::File => todo!(), // TODO if we have file support
+                BaseType::Var(_) => hir::Type::Any,
                 BaseType::Func => {
                     let targ = self.emit_type(&typ.args[0], 0);
                     let mut targs = vec![targ];
@@ -1918,6 +1885,19 @@ impl Type {
             true
         }
     }
+
+    fn is_generic(&self) -> bool {
+        if let BaseType::Var(_) = &self.base {
+            true
+        } else {
+            for t in self.args.iter() {
+                if t.is_generic() {
+                    return true;
+                }
+            }
+            false
+        }
+    }
 }
 
 impl Into<TExpr> for Expr {
@@ -1959,10 +1939,6 @@ impl TExpr {
             }
             Expr::Let(pat, bind, body) => {
                 pat.subst_type(var, new);
-                bind.subst_type(var, new);
-                body.subst_type(var, new);
-            }
-            Expr::Letrec(_, bind, body) => {
                 bind.subst_type(var, new);
                 body.subst_type(var, new);
             }
@@ -2022,6 +1998,148 @@ impl Pat {
                 }
             }
             Pat::Nil => (),
+        }
+    }
+}
+
+struct Templater<'t> {
+    funcs: &'t VecMap<String, Func>,
+    types: HashMap<String, Type>,
+    newfuncs: VecMap<String, (Func, Type)>,
+    queue: VecDeque<(String, Func, Type)>,
+    emitted: HashMap<String, HashMap<Type, String>>,
+    renamemap: HashMap<String, String>,
+    currtplt: usize,
+    currfunc: usize,
+}
+
+impl<'t> Templater<'t> {
+    fn new(funcs: &'t VecMap<String, Func>, functypes: &'t VecMap<String, Option<PolyType>>) -> Result<Templater<'t>, CompileError> {
+        let main = funcs.get("main")
+            .ok_or(CompileError::NoMain)?.clone();
+
+        let mut types = HashMap::new();
+        for (name, ptyp) in functypes.iter() {
+            let ptyp = ptyp.as_ref().unwrap();
+            types.insert(name.clone(), ptyp.typ.clone());
+        }
+
+        let tmain = types.get("main").unwrap().clone();
+
+        Ok(Templater {
+            funcs,
+            types,
+            newfuncs: VecMap::new(),
+            queue: [("main".into(), main, tmain)].into(),
+            emitted: HashMap::new(),
+            renamemap: HashMap::new(),
+            currtplt: 0,
+            currfunc: 0,
+        })
+    }
+
+    fn template(mut self) -> VecMap<String, (Func, Type)> {
+        while let Some((name, func, typ)) = self.queue.pop_front() {
+            self.template_func(name, func, typ);
+        }
+
+        let Templater { newfuncs, .. } = self;
+        newfuncs
+    }
+
+    fn template_func(&mut self, name: String, mut func: Func, typ: Type) {
+        if typ.is_generic() {
+            panic!("{} :: {} is generic", name, typ);
+        }
+        self.template_expr(&mut func.body);
+        self.newfuncs.insert(name, (func, typ));
+    }
+
+    fn template_expr(&mut self, expr: &mut TExpr) {
+        match &mut expr.expr {
+            Expr::Fun(name) => {
+                let newname = if let Some(newname) = self.renamemap.get(name) {
+                    newname.clone()
+                } else {
+                    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                        let newname = format!("_func{}", self.currfunc);
+                        self.currfunc += 1;
+                        self.renamemap.insert(name.clone(), newname.clone());
+                        newname
+                    } else {
+                        name.clone()
+                    }
+                };
+
+                if let Some(typemap) = self.emitted.get(&newname) {
+                    if let Some(tname) = typemap.get(expr.typ.as_ref().unwrap()) {
+                        *name = tname.clone();
+                        return;
+                    }
+                }
+
+                let mut tname = newname.clone();
+                let ftyp = self.types.get(name).unwrap();
+                if ftyp.is_generic() {
+                    let mut ftyp = ftyp.clone();
+                    let mut func = self.funcs.get(name).unwrap().clone();
+                    tname = format!("_tplt{}_{}", self.currtplt, newname);
+                    self.currtplt += 1;
+
+                    let mut constraints = VecDeque::new();
+                    let mut quants = Vec::new();
+                    let mut insts = Vec::new();
+
+                    constraints.push_back((ftyp.clone(), expr.typ.as_ref().unwrap().clone()));
+                    TypeSolver::new(constraints, &mut quants, &mut insts, &mut ftyp, Some(&mut func.body)).digest()
+                        .unwrap(); // TODO see if panics
+                    if quants.len() != 0 || insts.len() != 0 {
+                        panic!(); // TODO see if panics
+                    }
+
+                    self.queue.push_back((tname.clone(), func, ftyp));
+                } else {
+                    let func = self.funcs.get(name).unwrap().clone();
+                    self.queue.push_back((newname.clone(), func, ftyp.clone()));
+                }
+
+                if let Some(typemap) = self.emitted.get_mut(&newname) {
+                    typemap.insert(expr.typ.as_ref().unwrap().clone(), tname.clone());
+                } else {
+                    let mut typemap = HashMap::new();
+                    typemap.insert(expr.typ.as_ref().unwrap().clone(), tname.clone());
+                    self.emitted.insert(newname.clone(), typemap);
+                }
+                *name = tname;
+            }
+            Expr::App(fun, arg) => {
+                self.template_expr(fun);
+                self.template_expr(arg);
+            }
+            Expr::Let(_, bind, body) => {
+                self.template_expr(bind);
+                self.template_expr(body);
+            }
+            Expr::Match(scrut, alts) => {
+                self.template_expr(scrut);
+                for (_, expr) in alts.iter_mut() {
+                    self.template_expr(expr);
+                }
+            }
+            Expr::If(cond, then, els) => {
+                self.template_expr(cond);
+                self.template_expr(then);
+                self.template_expr(els);
+            }
+            Expr::Lam(_, body) => {
+                self.template_expr(body);
+            }
+            Expr::Tpl(fields) => {
+                for expr in fields.iter_mut() {
+                    self.template_expr(expr);
+                }
+            }
+            _ => (),
         }
     }
 }

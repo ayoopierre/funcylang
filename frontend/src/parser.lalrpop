@@ -200,7 +200,6 @@ Expr: Expr = {
     ExprLam,
     ExprOpsLam,
     "let" <pat: Pat> "=" <bind: Expr> "in" <body: Expr> => Expr::Let(pat, bind.into(), body.into()),
-    "letrec" <name: Bind> "=" <bind: Expr> "in" <body: Expr> => Expr::Letrec(name, bind.into(), body.into()),
     "if" <cond: Expr> "then" <then: Expr> "else" <els: Expr> => Expr::If(cond.into(), then.into(), els.into()),
     "match" <scrut: Expr> "{" <alts: SepsMaybe<Alt, ",">> "}" => Expr::Match(scrut.into(), alts),
     "do" "{" <DoInner> "}",

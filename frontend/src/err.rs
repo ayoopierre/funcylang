@@ -128,6 +128,8 @@ pub enum CompileError {
     TypeNotKnown(String),
     Type(String),
 
+    NoMain,
+
     Context(Loc, &'static str, Box<CompileError>),
 
     Json,
@@ -269,6 +271,9 @@ impl std::fmt::Display for CompileError {
             }
             CompileError::Type(msg) => {
                 writeln!(f, "{}", format!("type error: {}", msg).red())
+            }
+            CompileError::NoMain => {
+                writeln!(f, "{}", "error: function 'main' not found".red())
             }
             CompileError::Context(loc, decl, e) => {
                 write!(f, "{}", e)?;

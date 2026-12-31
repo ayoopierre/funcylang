@@ -1,3 +1,4 @@
+type str = [char];
 type Act = #world -> #world;
 
 infixl 1 >>;
@@ -46,6 +47,12 @@ noop w = w;
 
 endl :: Act;
 endl = putchar '\n';
+
+print :: str -> Act;
+print s = match s { c:s -> putchar c >> print s, [] -> noop };
+
+println :: str -> Act;
+println s = print s >> endl;
 
 printnum :: i32 -> Act;
 printnum n =
