@@ -1,0 +1,13 @@
+{
+  "cafs": [
+    {
+      "name": "t",
+      "type": {"name": "f32"},
+      "body": {
+        "expr": "tensor",
+        "type": {"name": "tensor", "shape": [1], "datatype": {"name": "i1"}},
+        "vals": [1]
+      }
+    }
+  ]
+}

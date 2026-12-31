@@ -1,0 +1,10 @@
+// Tensor literals: every element type, and ranks 0 to 2.
+// RUN: funcy-import %S/Inputs/tensor-literals.hir | FileCheck %s
+// CHECK: arith.constant dense<{{\[\[}}true, false], [false, true]]> : tensor<2x2xi1>
+// CHECK: arith.constant dense<[0, 65, -1]> : tensor<3xi8>
+// CHECK: arith.constant dense<[-2147483648, 2147483647]> : tensor<2xi32>
+// CHECK: arith.constant dense<[-9223372036854775808, 9223372036854775807]> : tensor<2xi64>
+// CHECK: arith.constant dense<{{\[\[}}1.000000e+00, 2.500000e+00, -3.000000e+00], [1.000000e-01, 0.000000e+00, 6.000000e+00]]> : tensor<2x3xf32>
+// CHECK: arith.constant dense<1.000000e-01> : tensor<1xf64>
+// CHECK: arith.constant dense<7.000000e+00> : tensor<f32>
+// CHECK: arith.constant dense<> : tensor<0xi32>

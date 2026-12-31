@@ -1,0 +1,21 @@
+// Malformed tensor literals and tensor types are rejected by the parser.
+// RUN: not funcy-import %S/Inputs/tensor-invalid-count.hir 2>&1 | FileCheck %s --check-prefix=COUNT
+// COUNT: number of values does not match the shape
+// RUN: not funcy-import %S/Inputs/tensor-invalid-bool.hir 2>&1 | FileCheck %s --check-prefix=BOOL
+// BOOL: expected true or false
+// RUN: not funcy-import %S/Inputs/tensor-invalid-range.hir 2>&1 | FileCheck %s --check-prefix=RANGE
+// RANGE: value does not fit the element type
+// RUN: not funcy-import %S/Inputs/tensor-invalid-char.hir 2>&1 | FileCheck %s --check-prefix=CHAR
+// CHAR: value does not fit the element type
+// RUN: not funcy-import %S/Inputs/tensor-invalid-fraction.hir 2>&1 | FileCheck %s --check-prefix=FRACTION
+// FRACTION: expected an integer
+// RUN: not funcy-import %S/Inputs/tensor-invalid-float.hir 2>&1 | FileCheck %s --check-prefix=FLOAT
+// FLOAT: expected number
+// RUN: not funcy-import %S/Inputs/tensor-invalid-missing.hir 2>&1 | FileCheck %s --check-prefix=MISSING
+// MISSING: expected an array of values
+// RUN: not funcy-import %S/Inputs/tensor-invalid-scalar.hir 2>&1 | FileCheck %s --check-prefix=SCALAR
+// SCALAR: expected a tensor type
+// RUN: not funcy-import %S/Inputs/tensor-invalid-dimension.hir 2>&1 | FileCheck %s --check-prefix=DIMENSION
+// DIMENSION: expected a non-negative dimension
+// RUN: not funcy-import %S/Inputs/tensor-invalid-element.hir 2>&1 | FileCheck %s --check-prefix=ELEMENT
+// ELEMENT: expected a scalar element type

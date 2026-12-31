@@ -133,14 +133,6 @@ target_link_libraries(funcy-opt PRIVATE
   MLIRRegisterAllPasses
 )
 
-# TESTs - run lit tests on TableGen
-add_custom_target(check-funcy
-  COMMAND ${LLVM_TOOLS_BINARY_DIR}/llvm-lit -sv ${CMAKE_CURRENT_SOURCE_DIR}/tests
-          --param funcy_bin=${CMAKE_BINARY_DIR}/bin
-          --param llvm_bin=${LLVM_TOOLS_BINARY_DIR}
-  DEPENDS funcy-opt funcy-import
-  USES_TERMINAL)
-
 install(TARGETS funcy_backend funcy-import funcy-opt
   EXPORT funcy-backend-targets
   ARCHIVE DESTINATION lib

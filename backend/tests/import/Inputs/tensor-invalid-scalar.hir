@@ -1,0 +1,9 @@
+{
+  "cafs": [
+    {
+      "name": "t",
+      "type": {"name": "f32"},
+      "body": {"expr": "tensor", "type": {"name": "f32"}, "vals": [1.0]}
+    }
+  ]
+}

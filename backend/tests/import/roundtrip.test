@@ -5,3 +5,4 @@
 // RUN: funcy-import %examples/ex4.hir > %t4.mlir && funcy-opt %t4.mlir | diff %t4.mlir -
 // RUN: funcy-import %examples/ex5.hir > %t5.mlir && funcy-opt %t5.mlir | diff %t5.mlir -
 // RUN: funcy-import %examples/ex6.hir > %t6.mlir && funcy-opt %t6.mlir | diff %t6.mlir -
+// RUN: funcy-import %examples/tensors.hir > %t7.mlir && funcy-opt %t7.mlir | diff %t7.mlir -
