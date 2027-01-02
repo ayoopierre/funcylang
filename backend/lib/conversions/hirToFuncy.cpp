@@ -562,6 +562,19 @@ HirImporter::hirBlt_Fold(const hir::AppExpr &app) {
 }
 
 ::llvm::FailureOr<::mlir::Value>
+HirImporter::hirBlt_ZipWith(const hir::AppExpr &app) {
+  ::llvm::FailureOr<::llvm::SmallVector<::mlir::Value>> ops =
+      visitAll(app.getArgs());
+  if (::mlir::failed(ops))
+    return ::mlir::failure();
+
+  return funcyd::funcyZipWithOp::create(builder, loc(app),
+                                        fromHirType(app.getType()), (*ops)[0],
+                                        (::mlir::ValueRange{*ops}).drop_front())
+      .getResult();
+}
+
+::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::LetExpr &letExpr) {
   /*
     Strict for now: the bind is evaluated in place. The usage is kept as
@@ -722,8 +735,8 @@ HirImporter::visit_impl(const hir::CharExpr &charExpr) {
 ::llvm::FailureOr<::mlir::Value>
 HirImporter::visit_impl(const hir::TensorExpr &tensorExpr) {
   /* Whole tensor becomes a single constant (dense attribute) */
-  auto type = ::llvm::cast<::mlir::RankedTensorType>(
-      fromHirType(tensorExpr.getType()));
+  auto type =
+      ::llvm::cast<::mlir::RankedTensorType>(fromHirType(tensorExpr.getType()));
   ::mlir::Type elementType = type.getElementType();
 
   ::llvm::SmallVector<::mlir::Attribute> elements;

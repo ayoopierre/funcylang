@@ -285,6 +285,29 @@ def funcyMapOp : funcyOp<"map", [Pure]>{
     let hasVerifier = 1;
 }
 
+def funcyZipWithOp : funcyOp<"zip_with", [Pure]>{
+    let summary = "Zip k tensors together";
+    let description = [{
+        Generalization of map function. Essentially allows
+        to apply a function to every element of k-tensors
+        at the same time. `fn : (a, ...) -> b` applied to
+        each element of tensors `tensor<S x a> ...` gives
+        a `tensor<S x b>`.
+    }];
+
+    let arguments = (ins
+        funcyClosureType:$fn,
+        Variadic<AnyRankedTensor>:$tensors
+    );
+
+    let results = (outs
+        AnyRankedTensor:$result
+    );
+
+    // Ensure all tensors are of same shape
+    let hasVerifier = 1;
+}
+
 def funcyFoldOp : funcyOp<"fold", [Pure]>{
     let summary = "Reduce all tensor elements";
     let description = [{

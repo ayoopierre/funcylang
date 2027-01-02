@@ -213,6 +213,67 @@ funcyCafRefOp::verifySymbolUses(::mlir::SymbolTableCollection &symbolTable) {
   return ::mlir::success();
 }
 
+::mlir::LogicalResult funcyZipWithOp::verify() {
+  ::mlir::FunctionType sig = getFn().getType().getSignature();
+  auto resultType = ::llvm::cast<::mlir::RankedTensorType>(getType());
+  auto tensorTypes = ::llvm::map_range(
+      getTensors().getTypes(), [](::mlir::Type tensorType) {
+        return ::llvm::cast<::mlir::RankedTensorType>(tensorType);
+      });
+
+  if (getTensors().empty())
+    return emitOpError("expects at least one tensor");
+
+  /* Check if number of operands for fn and tensor number match */
+  if (sig.getNumInputs() != getTensors().size())
+    return emitOpError("fn passed to zip with has wrong arity (")
+           << sig.getNumInputs() << ") while there are " << getTensors().size()
+           << " tensors";
+
+  /* Check if fn returns single value */
+  if (sig.getNumResults() != 1)
+    return emitOpError(
+        "fn passed to zip with should return single scalar value");
+
+  /* Ensure that fn returns scalar */
+  if (!::llvm::isa<::mlir::IntegerType, ::mlir::FloatType>(sig.getResult(0)))
+    return emitOpError(
+               "fn for zip with should return a scalar type but returns ")
+           << sig.getResult(0);
+
+  /* Check if operand types match tensor types. Zip yields one tuple per step,
+   * the lambda has to unpack it. */
+  if (!::llvm::all_of(
+          ::llvm::zip_equal(
+              sig.getInputs(),
+              ::llvm::map_range(tensorTypes,
+                                [](::mlir::RankedTensorType tensorType) {
+                                  return tensorType.getElementType();
+                                })),
+          [](const auto &types) {
+            auto [argTy, elemTy] = types;
+            return argTy == elemTy;
+          }))
+    return emitOpError(
+        "mismatch between fn argument types and tensor element types");
+
+  /* Check all tensors (and the result) of same shape */
+  if (!::llvm::all_of(
+          ::llvm::map_range(tensorTypes,
+                            [](::mlir::RankedTensorType tensorType) {
+                              return tensorType.getShape();
+                            }),
+          [&](::llvm::ArrayRef<int64_t> shape) {
+            return shape == resultType.getShape();
+          }))
+    return emitOpError("shape mismatch between tensors in zip with");
+
+  /* Check if result holds what fn returns */
+  if (resultType.getElementType() != sig.getResult(0))
+    return emitOpError("result element type must be the return type of fn");
+  return ::mlir::success();
+}
+
 ::mlir::LogicalResult funcyFoldOp::verify() {
   ::mlir::FunctionType sig = getFn().getType().getSignature();
   auto src = ::llvm::cast<::mlir::RankedTensorType>(getSource().getType());
@@ -254,12 +315,12 @@ funcyTensorPublishOp::fold(funcyTensorPublishOp::FoldAdaptor adaptor) {
   return {};
 }
 
-::mlir::LogicalResult funcyFillOp::verify() { 
+::mlir::LogicalResult funcyFillOp::verify() {
   ::mlir::Value arg = getArg();
 
-  if(!::llvm::isa<::mlir::IntegerType, ::mlir::FloatType>(arg.getType())){
+  if (!::llvm::isa<::mlir::IntegerType, ::mlir::FloatType>(arg.getType())) {
     return emitOpError("fill op argument must be scalar not ") << arg.getType();
   }
   return ::mlir::success();
- }
+}
 } // namespace funcy::funcyd

@@ -519,6 +519,46 @@ struct FillLowering : ::mlir::OpConversionPattern<funcyd::funcyFillOp> {
   }
 };
 
+struct ZipWithLowering : ::mlir::OpConversionPattern<funcyd::funcyZipWithOp> {
+  using ::mlir::OpConversionPattern<
+      funcyd::funcyZipWithOp>::OpConversionPattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyZipWithOp op,
+                  funcyd::funcyZipWithOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    ::mlir::Location loc = op->getLoc();
+    ::mlir::MLIRContext *ctx = rewriter.getContext();
+    ::mlir::RankedTensorType resultType =
+        ::mlir::cast<::mlir::RankedTensorType>(op.getType());
+    int64_t rank = resultType.getRank();
+    ::mlir::Value fn = adaptor.getFn();
+
+    /* This essentially creates AFFINE identiy map ([i] -> [i]) */
+    ::llvm::SmallVector<::mlir::AffineMap> maps(
+        op.getTensors().size() + 1 /* we need map per tensor and output */,
+        ::mlir::AffineMap::getMultiDimIdentityMap(rank, ctx));
+    ::llvm::SmallVector<::mlir::utils::IteratorType> iters(
+        rank, ::mlir::utils::IteratorType::parallel);
+
+    auto init = ::mlir::tensor::EmptyOp::create(
+        rewriter, loc, resultType.getShape(), resultType.getElementType());
+
+    ::mlir::linalg::GenericOp generic = ::mlir::linalg::GenericOp::create(
+        rewriter, loc, ::mlir::TypeRange{resultType},
+        ::mlir::ValueRange{op.getTensors()}, ::mlir::ValueRange{init}, maps,
+        iters,
+        [&](::mlir::OpBuilder &b, ::mlir::Location l,
+            ::mlir::ValueRange valueRange) {
+          ::mlir::Value y = funcyd::funcyClosureAppOp::create(
+              b, l, resultType.getElementType(), fn, valueRange.drop_back());
+          ::mlir::linalg::YieldOp::create(b, l, y);
+        });
+    rewriter.replaceOp(op, generic->getResults());
+    return ::mlir::success();
+  }
+};
+
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
     ::mlir::MLIRContext &ctx = getContext();
@@ -576,7 +616,9 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       /* Fold op */
       funcyd::funcyFoldOp,
       /* Fill op */
-      funcyd::funcyFillOp
+      funcyd::funcyFillOp,
+      /* Zip with op */
+      funcyd::funcyZipWithOp
       >();
     // clang-format on
 
@@ -631,7 +673,9 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       /* Fold op */
       FoldLowering,
       /*  */
-      FillLowering
+      FillLowering,
+      /* */
+      ZipWithLowering
       // clang-format on
       >(patterns.getContext());
 }
