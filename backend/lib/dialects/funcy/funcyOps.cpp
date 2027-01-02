@@ -253,4 +253,13 @@ funcyTensorPublishOp::fold(funcyTensorPublishOp::FoldAdaptor adaptor) {
 
   return {};
 }
+
+::mlir::LogicalResult funcyFillOp::verify() { 
+  ::mlir::Value arg = getArg();
+
+  if(!::llvm::isa<::mlir::IntegerType, ::mlir::FloatType>(arg.getType())){
+    return emitOpError("fill op argument must be scalar not ") << arg.getType();
+  }
+  return ::mlir::success();
+ }
 } // namespace funcy::funcyd

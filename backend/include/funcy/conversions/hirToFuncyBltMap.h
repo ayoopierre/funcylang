@@ -57,6 +57,7 @@ HIR_BLT_CUSTOM(reshape, Reshape)
 HIR_BLT_CUSTOM(slice, Slice)
 HIR_BLT_CUSTOM(map, Map)
 HIR_BLT_CUSTOM(fold, Fold)
+HIR_BLT_UNARY(fill, funcyFillOp)
 
 /* IO - threaded through !funcy.world */
 HIR_BLT_CUSTOM(putchar, PutChar)

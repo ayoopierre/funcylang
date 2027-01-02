@@ -114,6 +114,13 @@ def funcyCastOp : funcyUnaryOp<"cast">{
 
 }
 
+def funcyFillOp : funcyUnaryOp<"fill">{
+    let summary = "Create tensor filled with one value";
+
+    // Ensure argument is of scalar type
+    let hasVerifier = 1;
+}
+
 // Binary operations
 class funcyBinOp<string mnemonic, list<Trait> extraTraits = []> : funcyOp<
     mnemonic,

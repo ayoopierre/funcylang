@@ -486,6 +486,39 @@ struct FoldLowering : ::mlir::OpConversionPattern<funcyd::funcyFoldOp> {
   }
 };
 
+struct FillLowering : ::mlir::OpConversionPattern<funcyd::funcyFillOp> {
+  using ::mlir::OpConversionPattern<funcyd::funcyFillOp>::OpConversionPattern;
+
+  ::mlir::LogicalResult
+  matchAndRewrite(funcyd::funcyFillOp op, funcyd::funcyFillOp::Adaptor adaptor,
+                  ::mlir::ConversionPatternRewriter &rewriter) const override {
+    (void)adaptor;
+    ::mlir::RankedTensorType resultType =
+        ::llvm::cast<::mlir::RankedTensorType>(op.getResult().getType());
+    ::mlir::Value emptyTensor =
+        ::mlir::tensor::EmptyOp::create(rewriter, op->getLoc(), resultType, {});
+
+    ::llvm::SmallVector<::mlir::AffineMap> affineMap =
+        ::llvm::SmallVector<::mlir::AffineMap>(
+            2, ::mlir::AffineMap::getMultiDimIdentityMap(
+                   resultType.getRank(), rewriter.getContext()));
+    ::mlir::SmallVector<::mlir::utils::IteratorType> iterTypes =
+        ::llvm::SmallVector<::mlir::utils::IteratorType>(
+            resultType.getRank(), ::mlir::utils::IteratorType::parallel);
+
+    ::mlir::linalg::GenericOp fillOp = ::mlir::linalg::GenericOp::create(
+        rewriter, op->getLoc(), {resultType}, {}, emptyTensor, affineMap,
+        iterTypes,
+        [&](::mlir::OpBuilder &builder, ::mlir::Location loc,
+            ::mlir::ValueRange operands) {
+          ::mlir::linalg::YieldOp::create(builder, loc, operands);
+        });
+
+    rewriter.replaceOp(op, fillOp);
+    return ::mlir::success();
+  }
+};
+
 struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
   void runOnOperation() override {
     ::mlir::MLIRContext &ctx = getContext();
@@ -541,7 +574,9 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
       /* Map op */
       funcyd::funcyMapOp,
       /* Fold op */
-      funcyd::funcyFoldOp
+      funcyd::funcyFoldOp,
+      /* Fill op */
+      funcyd::funcyFillOp
       >();
     // clang-format on
 
@@ -594,7 +629,9 @@ void populateFuncyToStdPatterns(::mlir::RewritePatternSet &patterns) {
       /* Map op */
       MapLowering,
       /* Fold op */
-      FoldLowering
+      FoldLowering,
+      /*  */
+      FillLowering
       // clang-format on
       >(patterns.getContext());
 }
