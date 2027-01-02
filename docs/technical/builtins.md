@@ -73,7 +73,6 @@ A comparison of tensors gives a `tensor<S x i1>` of the same shape. It is elemen
 
 **Other gaps:**
 - `cast` to the same type, e.g. `f32` to `f32`, crashes the compiler. Until this is fixed, do not emit it.
-- `slice` stops a program with `cf.assert` when an offset is out of bounds. It should report the error through `funcy_rt_error`, like `index`.
 - `transpose`, `hadamard`, the comparisons and `cast` have no verifier, so wrong operand types are found late or not at all.
 
 `transpose` of a rank-1 tensor (FR-10: `[n]` to `[n, 1]`) is a `reshape`.

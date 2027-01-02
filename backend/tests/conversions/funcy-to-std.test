@@ -103,9 +103,17 @@ func.func @shape(%a: tensor<2x3xf32>) -> (tensor<3x2xf32>, tensor<6xf32>, tensor
 // CHECK-SAME: (%[[T:.*]]: tensor<4x4xf32>, %[[I:.*]]: i32, %[[J:.*]]: i32)
 func.func @slice(%t: tensor<4x4xf32>, %i: i32, %j: i32) -> tensor<2x2xf32> {
   // CHECK: %[[II:.*]] = arith.index_cast %[[I]] : i32 to index
-  // CHECK: cf.assert
+  // CHECK-DAG: %[[LO0:.*]] = arith.cmpi slt, %[[II]], %{{.*}} : index
+  // CHECK-DAG: %[[HI0:.*]] = arith.cmpi sgt, %[[II]], %{{.*}} : index
+  // CHECK: %[[BAD0:.*]] = arith.ori %[[LO0]], %[[HI0]] : i1
+  // CHECK: scf.if %[[BAD0]]
+  // CHECK-NEXT: funcy.error
   // CHECK: %[[JJ:.*]] = arith.index_cast %[[J]] : i32 to index
-  // CHECK: cf.assert
+  // CHECK-DAG: %[[LO1:.*]] = arith.cmpi slt, %[[JJ]], %{{.*}} : index
+  // CHECK-DAG: %[[HI1:.*]] = arith.cmpi sgt, %[[JJ]], %{{.*}} : index
+  // CHECK: %[[BAD1:.*]] = arith.ori %[[LO1]], %[[HI1]] : i1
+  // CHECK: scf.if %[[BAD1]]
+  // CHECK-NEXT: funcy.error
   // CHECK: tensor.extract_slice %[[T]][%[[II]], %[[JJ]]] [2, 2] [1, 1]
   %0 = funcy.slice %t[%i, %j] : (tensor<4x4xf32>, i32, i32) -> tensor<2x2xf32>
   return %0 : tensor<2x2xf32>

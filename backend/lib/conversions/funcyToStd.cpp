@@ -4,8 +4,8 @@
 #include <funcy/dialects/funcy/funcyOps.h>
 
 #include <mlir/Dialect/Arith/IR/Arith.h>
-#include <mlir/Dialect/ControlFlow/IR/ControlFlowOps.h> // cf.assert (ControlFlow.h has only the dialect)
 #include <mlir/Dialect/Linalg/IR/Linalg.h>
+#include <mlir/Dialect/SCF/IR/SCF.h>
 #include <mlir/Dialect/Tensor/IR/Tensor.h>
 #include <mlir/Dialect/Utils/ReshapeOpsUtils.h> // getReassociationIndicesForReshape
 #include <mlir/IR/TypeUtilities.h>              // getElementTypeOrSelf
@@ -367,14 +367,21 @@ struct SliceLowering : ::mlir::OpConversionPattern<funcyd::funcySliceOp> {
       ::mlir::Value high =
           ::mlir::arith::ConstantIndexOp::create(rewriter, loc, maxOff);
 
-      ::mlir::Value geLow = ::mlir::arith::CmpIOp::create(
-          rewriter, loc, ::mlir::arith::CmpIPredicate::sge, idx, low);
-      ::mlir::Value leHigh = ::mlir::arith::CmpIOp::create(
-          rewriter, loc, ::mlir::arith::CmpIPredicate::sle, idx, high);
-      ::mlir::Value ok =
-          ::mlir::arith::AndIOp::create(rewriter, loc, geLow, leHigh);
-      ::mlir::cf::AssertOp::create(rewriter, loc, ok,
-                                   "funcy.slice: offset out of bounds");
+      ::mlir::Value belowLow = ::mlir::arith::CmpIOp::create(
+          rewriter, loc, ::mlir::arith::CmpIPredicate::slt, idx, low);
+      ::mlir::Value aboveHigh = ::mlir::arith::CmpIOp::create(
+          rewriter, loc, ::mlir::arith::CmpIPredicate::sgt, idx, high);
+      ::mlir::Value notOk =
+          ::mlir::arith::OrIOp::create(rewriter, loc, belowLow, aboveHigh);
+      ::mlir::scf::IfOp::create(
+          rewriter, loc, notOk,
+          [&](::mlir::OpBuilder &builder, ::mlir::Location loc) {
+            funcyd::funcyErrorOp::create(
+                builder, loc,
+                ::mlir::IntegerType::get(builder.getContext(), 8));
+            ::mlir::scf::YieldOp::create(builder, loc, {});
+          });
+
       offsets.push_back(idx);
       sizes.push_back(rewriter.getIndexAttr(resultType.getDimSize(dim)));
       strides.push_back(rewriter.getIndexAttr(1));
@@ -469,9 +476,9 @@ struct FuncyToStdPass : impl::FuncyToStdBase<FuncyToStdPass> {
     ::mlir::MLIRContext &ctx = getContext();
 
     ::mlir::ConversionTarget target(ctx);
-    target.addLegalDialect<
-        ::mlir::arith::ArithDialect, ::mlir::cf::ControlFlowDialect,
-        ::mlir::linalg::LinalgDialect, ::mlir::tensor::TensorDialect>();
+    target.addLegalDialect<::mlir::arith::ArithDialect, ::mlir::scf::SCFDialect,
+                           ::mlir::linalg::LinalgDialect,
+                           ::mlir::tensor::TensorDialect>();
 
     /*
       Part of the funcy dialect will remain in source code. This is

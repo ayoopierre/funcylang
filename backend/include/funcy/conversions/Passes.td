@@ -22,7 +22,7 @@ def FuncyToStd : Pass<"funcy-to-std", "::mlir::ModuleOp"> {
 
     let dependentDialects = [
         "::mlir::arith::ArithDialect",
-        "::mlir::cf::ControlFlowDialect",
+        "::mlir::scf::SCFDialect",
         "::mlir::linalg::LinalgDialect",
         "::mlir::tensor::TensorDialect"
     ];
