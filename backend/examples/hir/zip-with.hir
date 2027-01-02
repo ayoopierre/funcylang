@@ -1,0 +1,308 @@
+{
+  "funcs": [
+    {
+      "name": "pick",
+      "args": [
+        {"loc": 0, "usage": "1", "type": {"name": "i1"}},
+        {"loc": 1, "usage": "1", "type": {"name": "f32"}},
+        {"loc": 2, "usage": "1", "type": {"name": "f32"}}
+      ],
+      "ret": {"name": "f32"},
+      "body": {
+        "expr": "if",
+        "type": {"name": "f32"},
+        "cond": {"expr": "loc", "type": {"name": "i1"}, "loc": 0},
+        "then": {"expr": "loc", "type": {"name": "f32"}, "loc": 1},
+        "else": {"expr": "loc", "type": {"name": "f32"}, "loc": 2}
+      }
+    },
+    {
+      "name": "minus",
+      "args": [
+        {"loc": 3, "usage": "1", "type": {"name": "f32"}},
+        {"loc": 4, "usage": "1", "type": {"name": "f32"}}
+      ],
+      "ret": {"name": "f32"},
+      "body": {
+        "expr": "app",
+        "type": {"name": "f32"},
+        "func": {
+          "expr": "blt",
+          "type": {"name": "function", "args": [{"name": "f32"}, {"name": "f32"}], "ret": {"name": "f32"}},
+          "name": "sub"
+        },
+        "args": [
+          {"expr": "loc", "type": {"name": "f32"}, "loc": 3},
+          {"expr": "loc", "type": {"name": "f32"}, "loc": 4}
+        ]
+      }
+    },
+    {
+      "name": "scaled",
+      "args": [
+        {"loc": 5, "usage": "1", "type": {"name": "f32"}},
+        {"loc": 6, "usage": "1", "type": {"name": "f32"}},
+        {"loc": 7, "usage": "1", "type": {"name": "f32"}}
+      ],
+      "ret": {"name": "f32"},
+      "body": {
+        "expr": "app",
+        "type": {"name": "f32"},
+        "func": {
+          "expr": "blt",
+          "type": {"name": "function", "args": [{"name": "f32"}, {"name": "f32"}], "ret": {"name": "f32"}},
+          "name": "sub"
+        },
+        "args": [
+          {
+            "expr": "app",
+            "type": {"name": "f32"},
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [{"name": "f32"}, {"name": "f32"}],
+                "ret": {"name": "f32"}
+              },
+              "name": "mul"
+            },
+            "args": [
+              {"expr": "loc", "type": {"name": "f32"}, "loc": 5},
+              {"expr": "loc", "type": {"name": "f32"}, "loc": 6}
+            ]
+          },
+          {"expr": "loc", "type": {"name": "f32"}, "loc": 7}
+        ]
+      }
+    },
+    {
+      "name": "select",
+      "args": [
+        {
+          "loc": 8,
+          "usage": "1",
+          "type": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "i1"}}
+        },
+        {
+          "loc": 9,
+          "usage": "1",
+          "type": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}}
+        },
+        {
+          "loc": 10,
+          "usage": "1",
+          "type": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}}
+        }
+      ],
+      "ret": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}},
+      "body": {
+        "expr": "app",
+        "type": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}},
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "function",
+                "args": [{"name": "i1"}, {"name": "f32"}, {"name": "f32"}],
+                "ret": {"name": "f32"}
+              },
+              {"name": "tensor", "shape": [2, 3], "datatype": {"name": "i1"}},
+              {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}},
+              {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}}
+            ],
+            "ret": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}}
+          },
+          "name": "zipWith"
+        },
+        "args": [
+          {
+            "expr": "func",
+            "type": {
+              "name": "function",
+              "args": [{"name": "i1"}, {"name": "f32"}, {"name": "f32"}],
+              "ret": {"name": "f32"}
+            },
+            "name": "pick"
+          },
+          {
+            "expr": "loc",
+            "type": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "i1"}},
+            "loc": 8
+          },
+          {
+            "expr": "loc",
+            "type": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}},
+            "loc": 9
+          },
+          {
+            "expr": "loc",
+            "type": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}},
+            "loc": 10
+          }
+        ]
+      }
+    },
+    {
+      "name": "chain",
+      "args": [
+        {
+          "loc": 11,
+          "usage": "1",
+          "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+        },
+        {
+          "loc": 12,
+          "usage": "1",
+          "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+        },
+        {
+          "loc": 13,
+          "usage": "1",
+          "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+        }
+      ],
+      "ret": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+      "body": {
+        "expr": "app",
+        "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "function",
+                "args": [{"name": "f32"}, {"name": "f32"}],
+                "ret": {"name": "f32"}
+              },
+              {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+              {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+            ],
+            "ret": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+          },
+          "name": "zipWith"
+        },
+        "args": [
+          {
+            "expr": "func",
+            "type": {"name": "function", "args": [{"name": "f32"}, {"name": "f32"}], "ret": {"name": "f32"}},
+            "name": "minus"
+          },
+          {
+            "expr": "app",
+            "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+            "func": {
+              "expr": "blt",
+              "type": {
+                "name": "function",
+                "args": [
+                  {
+                    "name": "function",
+                    "args": [{"name": "f32"}, {"name": "f32"}],
+                    "ret": {"name": "f32"}
+                  },
+                  {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+                  {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+                ],
+                "ret": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+              },
+              "name": "zipWith"
+            },
+            "args": [
+              {
+                "expr": "func",
+                "type": {
+                  "name": "function",
+                  "args": [{"name": "f32"}, {"name": "f32"}],
+                  "ret": {"name": "f32"}
+                },
+                "name": "minus"
+              },
+              {
+                "expr": "loc",
+                "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+                "loc": 11
+              },
+              {
+                "expr": "loc",
+                "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+                "loc": 12
+              }
+            ]
+          },
+          {
+            "expr": "loc",
+            "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+            "loc": 13
+          }
+        ]
+      }
+    },
+    {
+      "name": "scaledMinus",
+      "args": [
+        {"loc": 14, "usage": "1", "type": {"name": "f32"}},
+        {
+          "loc": 15,
+          "usage": "1",
+          "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+        },
+        {
+          "loc": 16,
+          "usage": "1",
+          "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+        }
+      ],
+      "ret": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+      "body": {
+        "expr": "app",
+        "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {
+                "name": "function",
+                "args": [{"name": "f32"}, {"name": "f32"}],
+                "ret": {"name": "f32"}
+              },
+              {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+              {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+            ],
+            "ret": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}}
+          },
+          "name": "zipWith"
+        },
+        "args": [
+          {
+            "expr": "app",
+            "type": {"name": "function", "args": [{"name": "f32"}, {"name": "f32"}], "ret": {"name": "f32"}},
+            "func": {
+              "expr": "func",
+              "type": {
+                "name": "function",
+                "args": [{"name": "f32"}, {"name": "f32"}, {"name": "f32"}],
+                "ret": {"name": "f32"}
+              },
+              "name": "scaled"
+            },
+            "args": [{"expr": "loc", "type": {"name": "f32"}, "loc": 14}]
+          },
+          {
+            "expr": "loc",
+            "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+            "loc": 15
+          },
+          {
+            "expr": "loc",
+            "type": {"name": "tensor", "shape": [4], "datatype": {"name": "f32"}},
+            "loc": 16
+          }
+        ]
+      }
+    }
+  ]
+}

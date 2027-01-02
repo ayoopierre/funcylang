@@ -1,0 +1,20 @@
+// zipWith: the first argument is the function, all others are tensors.
+// RUN: funcy-import %examples/zip-with.hir | FileCheck %s
+
+// Three tensors with different element types, in source order.
+// CHECK-LABEL: func.func @select
+// CHECK-SAME:    (%[[M:[^:]*]]: tensor<2x3xi1>{{.*}}, %[[A:[^:]*]]: tensor<2x3xf32>{{.*}}, %[[B:[^:]*]]: tensor<2x3xf32>
+// CHECK:         %[[F:.*]] = funcy.closure_create @pick() : () -> !funcy.closure<(i1, f32, f32) -> f32>
+// CHECK:         funcy.zip_with{{.*}}(%[[F]], %[[M]], %[[A]], %[[B]])
+
+// The result of one zipWith is the first tensor of the next one.
+// CHECK-LABEL: func.func @chain
+// CHECK-SAME:    (%[[A:[^:]*]]: tensor<4xf32>{{.*}}, %[[B:[^:]*]]: tensor<4xf32>{{.*}}, %[[C:[^:]*]]: tensor<4xf32>
+// CHECK:         %[[T:.*]] = {{.*}}funcy.zip_with{{.*}}(%{{.*}}, %[[A]], %[[B]])
+// CHECK:         funcy.zip_with{{.*}}(%{{.*}}, %[[T]], %[[C]])
+
+// A partial application keeps its captured value.
+// CHECK-LABEL: func.func @scaledMinus
+// CHECK-SAME:    (%[[S:[^:]*]]: f32{{.*}}, %[[A:[^:]*]]: tensor<4xf32>{{.*}}, %[[B:[^:]*]]: tensor<4xf32>
+// CHECK:         %[[F:.*]] = funcy.closure_create @scaled(%[[S]])
+// CHECK:         funcy.zip_with{{.*}}(%[[F]], %[[A]], %[[B]])

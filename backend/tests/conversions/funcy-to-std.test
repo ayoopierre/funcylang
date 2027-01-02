@@ -160,6 +160,28 @@ func.func @map(%f: !funcy.closure<(f32) -> f32>, %t: tensor<2x3xf32>) -> tensor<
   return %0 : tensor<2x3xf32>
 }
 
+// -----
+
+// zip_with: one parallel loop over k inputs. The closure gets the k input
+// elements, but not the output element (the last block argument).
+// CHECK: #[[ID:.*]] = affine_map<(d0, d1) -> (d0, d1)>
+// CHECK-LABEL: func.func @zip_with
+// CHECK-SAME: (%[[F:.*]]: !funcy.closure<{{.*}}>, %[[A:.*]]: tensor<2x3xi1>, %[[B:.*]]: tensor<2x3xf32>, %[[C:.*]]: tensor<2x3xi32>)
+func.func @zip_with(%f: !funcy.closure<(i1, f32, i32) -> f64>, %a: tensor<2x3xi1>, %b: tensor<2x3xf32>, %c: tensor<2x3xi32>) -> tensor<2x3xf64> {
+  // CHECK: %[[E:.*]] = tensor.empty() : tensor<2x3xf64>
+  // CHECK: linalg.generic
+  // CHECK-SAME: indexing_maps = [#[[ID]], #[[ID]], #[[ID]], #[[ID]]]
+  // CHECK-SAME: iterator_types = ["parallel", "parallel"]
+  // CHECK-SAME: ins(%[[A]], %[[B]], %[[C]] : {{.*}}) outs(%[[E]] : tensor<2x3xf64>)
+  // CHECK: ^bb0(%[[X:.*]]: i1, %[[Y:.*]]: f32, %[[Z:.*]]: i32, %{{.*}}: f64):
+  // CHECK: %[[R:.*]] = funcy.closure_app %[[F]](%[[X]], %[[Y]], %[[Z]])
+  // CHECK: linalg.yield %[[R]] : f64
+  %0 = "funcy.zip_with"(%f, %a, %b, %c) : (!funcy.closure<(i1, f32, i32) -> f64>, tensor<2x3xi1>, tensor<2x3xf32>, tensor<2x3xi32>) -> tensor<2x3xf64>
+  return %0 : tensor<2x3xf64>
+}
+
+// -----
+
 // CHECK-LABEL: func.func @fold
 func.func @fold(%f: !funcy.closure<(f32, f32) -> f32>, %z: f32, %t: tensor<2x3xf32>) -> f32 {
   // CHECK: %[[I:.*]] = tensor.from_elements %{{.*}} : tensor<f32>
