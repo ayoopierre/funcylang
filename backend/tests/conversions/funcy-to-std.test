@@ -86,6 +86,33 @@ func.func @matmul(%a: tensor<2x3xf32>, %b: tensor<3x4xf32>, %v: tensor<3xf32>) -
 
 // -----
 
+// Like matmul, both products add to their output, so it must start at zero.
+// CHECK-LABEL: func.func @matvec
+// CHECK-SAME: (%[[A:.*]]: tensor<2x3xf32>, %[[V:.*]]: tensor<3xf32>)
+func.func @matvec(%a: tensor<2x3xf32>, %v: tensor<3xf32>) -> tensor<2xf32> {
+  // CHECK: %[[Z:.*]] = arith.constant 0.0{{.*}} : f32
+  // CHECK: %[[E:.*]] = tensor.empty() : tensor<2xf32>
+  // CHECK: %[[F:.*]] = linalg.fill ins(%[[Z]] : f32) outs(%[[E]]
+  // CHECK: linalg.matvec ins(%[[A]], %[[V]] : {{.*}}) outs(%[[F]] : tensor<2xf32>)
+  %0 = funcy.matmul %a, %v : (tensor<2x3xf32>, tensor<3xf32>) -> tensor<2xf32>
+  return %0 : tensor<2xf32>
+}
+
+// -----
+
+// CHECK-LABEL: func.func @vecmat
+// CHECK-SAME: (%[[V:.*]]: tensor<2xf32>, %[[A:.*]]: tensor<2x3xf32>)
+func.func @vecmat(%v: tensor<2xf32>, %a: tensor<2x3xf32>) -> tensor<3xf32> {
+  // CHECK: %[[Z:.*]] = arith.constant 0.0{{.*}} : f32
+  // CHECK: %[[E:.*]] = tensor.empty() : tensor<3xf32>
+  // CHECK: %[[F:.*]] = linalg.fill ins(%[[Z]] : f32) outs(%[[E]]
+  // CHECK: linalg.vecmat ins(%[[V]], %[[A]] : {{.*}}) outs(%[[F]] : tensor<3xf32>)
+  %0 = funcy.matmul %v, %a : (tensor<2xf32>, tensor<2x3xf32>) -> tensor<3xf32>
+  return %0 : tensor<3xf32>
+}
+
+// -----
+
 // CHECK-LABEL: func.func @shape
 func.func @shape(%a: tensor<2x3xf32>) -> (tensor<3x2xf32>, tensor<6xf32>, tensor<3x2xf32>) {
   // CHECK: linalg.transpose {{.*}} permutation = [1, 0]

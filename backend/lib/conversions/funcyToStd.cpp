@@ -247,6 +247,21 @@ struct MatmulLowering : ::mlir::OpConversionPattern<funcyd::funcyMatMulOp> {
       return ::mlir::success();
     }
 
+    if (lhsRank == 2 && rhsRank == 1) {
+      rewriter.replaceOpWithNewOp<::mlir::linalg::MatvecOp>(
+          op, ::mlir::TypeRange{resultType}, ::mlir::ValueRange{lhs, rhs},
+          ::mlir::ValueRange{init});
+
+      return ::mlir::success();
+    }
+
+    if (lhsRank == 1 && rhsRank == 2) {
+      rewriter.replaceOpWithNewOp<::mlir::linalg::VecmatOp>(
+          op, ::mlir::TypeRange{resultType}, ::mlir::ValueRange{lhs, rhs},
+          ::mlir::ValueRange{init});
+      return ::mlir::success();
+    }
+
     /* Generic op would require a compile time passed array of dimensions to
      * contract. For this is not passed so we limit maximal tensor rank to at
      * most 2. Normally this may be implemneted as bunch of affine loops which

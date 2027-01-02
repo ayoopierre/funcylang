@@ -307,6 +307,72 @@
         "type": {"name": "tensor", "shape": [3], "datatype": {"name": "i32"}},
         "vals": [10, 20, 30]
       }
+    },
+    {
+      "name": "matvec",
+      "args": [{"loc": 7, "usage": "1", "type": {"name": "tensor", "shape": [3], "datatype": {"name": "f32"}}}],
+      "ret": {"name": "tensor", "shape": [2], "datatype": {"name": "f32"}},
+      "body": {
+        "expr": "app",
+        "type": {"name": "tensor", "shape": [2], "datatype": {"name": "f32"}},
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}},
+              {"name": "tensor", "shape": [3], "datatype": {"name": "f32"}}
+            ],
+            "ret": {"name": "tensor", "shape": [2], "datatype": {"name": "f32"}}
+          },
+          "name": "matmul"
+        },
+        "args": [
+          {
+            "expr": "caf",
+            "type": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}},
+            "name": "weights"
+          },
+          {
+            "expr": "loc",
+            "type": {"name": "tensor", "shape": [3], "datatype": {"name": "f32"}},
+            "loc": 7
+          }
+        ]
+      }
+    },
+    {
+      "name": "vecmat",
+      "args": [{"loc": 8, "usage": "1", "type": {"name": "tensor", "shape": [2], "datatype": {"name": "f32"}}}],
+      "ret": {"name": "tensor", "shape": [3], "datatype": {"name": "f32"}},
+      "body": {
+        "expr": "app",
+        "type": {"name": "tensor", "shape": [3], "datatype": {"name": "f32"}},
+        "func": {
+          "expr": "blt",
+          "type": {
+            "name": "function",
+            "args": [
+              {"name": "tensor", "shape": [2], "datatype": {"name": "f32"}},
+              {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}}
+            ],
+            "ret": {"name": "tensor", "shape": [3], "datatype": {"name": "f32"}}
+          },
+          "name": "matmul"
+        },
+        "args": [
+          {
+            "expr": "loc",
+            "type": {"name": "tensor", "shape": [2], "datatype": {"name": "f32"}},
+            "loc": 8
+          },
+          {
+            "expr": "caf",
+            "type": {"name": "tensor", "shape": [2, 3], "datatype": {"name": "f32"}},
+            "name": "weights"
+          }
+        ]
+      }
     }
   ],
   "cafs": [

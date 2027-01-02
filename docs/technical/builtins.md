@@ -64,15 +64,14 @@ A comparison of tensors gives a `tensor<S x i1>` of the same shape. It is elemen
 
 **`matmul` by rank:**
 
-| operands | result | operation | status |
-| -------- | ------ | --------- | ------ |
-| `[m, k]`, `[k, n]` | `[m, n]` | matrix product | implemented |
-| `[k]`, `[k]` | `[]` | dot product | implemented |
-| `[m, k]`, `[k]` | `[m]` | matrix times vector | **planned**: imported, but the lowering rejects it |
-| `[k]`, `[k, n]` | `[n]` | vector times matrix | **planned**: imported, but the lowering rejects it |
+| operands           | result   | operation           | status      |
+| ------------------ | -------- | ------------------- | ----------- |
+| `[m, k]`, `[k, n]` | `[m, n]` | matrix product      | implemented |
+| `[k]`, `[k]`       | `[]`     | dot product         | implemented |
+| `[m, k]`, `[k]`    | `[m]`    | matrix times vector | implemented |
+| `[k]`, `[k, n]`    | `[n]`    | vector times matrix | implemented |
 
 **Other gaps:**
-- `cast` to the same type, e.g. `f32` to `f32`, crashes the compiler. Until this is fixed, do not emit it.
 - `transpose`, `hadamard`, the comparisons and `cast` have no verifier, so wrong operand types are found late or not at all.
 
 `transpose` of a rank-1 tensor (FR-10: `[n]` to `[n, 1]`) is a `reshape`.

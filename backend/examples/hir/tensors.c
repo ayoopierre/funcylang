@@ -9,6 +9,8 @@
  *   score x = fold plus 0 (layer x .* layer x)
  *   mask x  = (x > [[0], [0], [0]]) && [[true], [false], [true]]
  *   ids     = [10, 20, 30]
+ *   matvec v = weights * v   (matrix times vector)
+ *   vecmat v = v * weights   (vector times matrix)
  *
  * A tensor is passed as a pointer to its elements, in row-major order. */
 #include <stdint.h>
@@ -19,6 +21,8 @@ const float *layer(const float *x); /* [3, 1] -> [2, 1] */
 float score(const float *x);        /* [3, 1] -> scalar */
 const uint8_t *mask(const float *x); /* [3, 1] -> [3, 1] of i1 */
 const int32_t *ids(void);           /* [3] */
+const float *matvec(const float *v); /* [3] -> [2] */
+const float *vecmat(const float *v); /* [2] -> [3] */
 
 static int failures;
 
@@ -54,6 +58,20 @@ static void run(const float x0[3], const float want_layer[2], float want_score,
   check(!memcmp(x, x0, sizeof x), "the argument was modified");
 }
 
+/* Calls f twice, so a result that depends on the previous call is noticed. */
+static void run_product(const char *name, const float *(*f)(const float *),
+                        const float *v, const float *want, int n) {
+  for (int call = 0; call < 2; call++) {
+    const float *r = f(v);
+    printf("%s  = [", name);
+    for (int i = 0; i < n; i++)
+      printf(i ? ", %g" : "%g", r[i]);
+    puts("]");
+    check(!memcmp(r, want, n * sizeof *r), name);
+    check(aligned(r), "product: result is not 64-byte aligned");
+  }
+}
+
 int main(void) {
   /* weights * x + b = [2 + 10, 3 + 20] */
   run((float[]){1, 1, 1}, (float[]){12, 23}, 673, (uint8_t[]){1, 0, 1});
@@ -67,6 +85,11 @@ int main(void) {
   check(a[0] == 10 && a[1] == 20 && a[2] == 30, "ids");
   check(!memcmp(a, b, 3 * sizeof *a), "ids: second call differs");
   check(aligned(a), "ids: result is not 64-byte aligned");
+
+  /* [1 - 4 + 9, 4 + 10 - 18] */
+  run_product("matvec", matvec, (float[]){1, 2, 3}, (float[]){6, -4}, 2);
+  /* [1 + 8, -2 + 10, 3 - 12] */
+  run_product("vecmat", vecmat, (float[]){1, 2}, (float[]){9, 8, -9}, 3);
 
   puts(failures ? "FAILED" : "all passed");
   return failures != 0;
