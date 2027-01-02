@@ -146,6 +146,7 @@ struct CastLowering : ::mlir::OpConversionPattern<funcyd::funcyCastOp> {
 
     if (argType == targetType) {
       rewriter.replaceOp(op, arg);
+      return ::mlir::success();
     }
     /* We need to handle float-int, int-float casts as well as int-int and
      * float-float casts between diffrent bit-widths */
